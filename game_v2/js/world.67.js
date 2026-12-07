@@ -1893,6 +1893,20 @@ window.World = (function () {
     shell(-37.4, -33.4, RZ1, RZ2, 's', M.floorBeige);
     banzhurenOffice(-37.4, -33.4);
     shell(-41.6, -37.6, RZ1, RZ2, 's', M.floorBeige);
+    /* 文印室：打印机 + 一包抽纸（老张厕所支线的纸） */
+    box(1.1, 0.75, 0.7, -39.6, 0.375, RZ1 + 0.7, M.white, { unit: 0.7, collide: true });
+    box(0.9, 0.16, 0.5, -39.6, 0.83, RZ1 + 0.7, M.dark, { uv: false, cast: false });
+    const tissue = box(0.22, 0.12, 0.12, -39.25, 0.97, RZ1 + 0.72, M.cream, { unit: 0.4 });
+    item(tissue, {
+      prompt: function () { return G.state.paper > 0 ? null : '拿一包抽纸'; },
+      range: 2.4,
+      use: function () {
+        if (G.state.paper > 0) return;
+        detach(tissue);
+        G.pickup('paper');
+        G.say('从打印机上拿了一包抽纸。', 3200);
+      }
+    });
     shell(-48.4, -41.8, RZ1, RZ2, 's', M.floorBeige);
 
     /* ---- 南侧：西楼梯移到这里（原两间教师办公室的位置），办公室往东挪 ---- */
@@ -2623,6 +2637,23 @@ window.World = (function () {
     zhangStation(-44.2, -5.95, Math.PI);                    // 老张：带鱼屏三屏 + 白色人体工学椅（窗排）
     workstation(-45.9, -5.25, 0, { noChair: true });        // 空位（走廊排远端）
     const myStation = workstation(-44.8, -5.25, 0, { noChair: true });   // 我的工位（水产，走廊排中）
+    /* 我的 iPad：平放在桌上，可以拿起来玩（按 I） */
+    const ipadG = new THREE.Group();
+    ipadG.position.set(-44.9, 0.775, -5.4); ipadG.rotation.y = 0.3; add(ipadG);
+    const ipBody = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.008, 0.2), M.dark);
+    ipBody.castShadow = true; ipadG.add(ipBody);
+    const ipScr = new THREE.Mesh(new THREE.PlaneGeometry(0.256, 0.186),
+      new THREE.MeshBasicMaterial({ map: new THREE.TextureLoader().load('tex/ipad_lock.jpg') }));
+    ipScr.rotation.x = -Math.PI / 2; ipScr.position.y = 0.0045; ipadG.add(ipScr);
+    plain({
+      obj: ipadG, range: 2.4,
+      prompt: function () { return G.state.ipad > 0 ? null : '拿起 iPad'; },
+      use: function () {
+        if (G.state.ipad > 0) return;
+        detach(ipadG);
+        G.takeIPad();
+      }
+    });
     workstation(-43.6, -5.25, 0, { noChair: true });        // 卢缪博（挨着张赫伦那头）
     teacherDesk(-46.75, -5.6, -Math.PI / 2);                // 虞佳慧学姐的西短边专座（原位）
     yuStation(-46.75, -5.6, -Math.PI / 2);
@@ -2722,11 +2753,26 @@ window.World = (function () {
       }
     });
 
-    /* 卢缪博（坐姿）：北排中间工位，戴着枕头打游戏 */
+    /* 卢缪博：平时坐在北排中间工位打游戏，概率起身走动 */
+    CUR.walkabouts = CUR.walkabouts || [];
     const luNpc = npcLuSit(-43.6, -4.45, Math.PI);
+    const luWalk = npcLu(-43.6, -4.45, Math.PI); luWalk.visible = false;
+    const luCol = { minX: -43.86, maxX: -43.34, minZ: -4.65, maxZ: -4.25 };
+    CUR.colliders.push(luCol);
+    const luWb = { key: 'lu', idleG: luNpc, walkG: luWalk, col: luCol, mirror: true,
+      home: { x: -43.6, z: -4.45, ry: Math.PI },
+      strollPts: [{ x: -43.6, z: -4.45 }, { x: -42.7, z: -2.6 }, { x: -44.9, z: -2.4 }],
+      toiletPts: null,
+      speed: 0.55, hw: 0.26, hd: 0.2, state: 'idle', t: 20 + Math.random() * 30, idx: 0, dir: 1 };
+    CUR.walkabouts.push(luWb);
     plain({
       obj: luNpc, range: 2.6,
-      prompt: function () { return '和卢缪博说话'; },
+      prompt: function () { return luWb.state === 'idle' ? '和卢缪博说话' : null; },
+      use: function () { G.talkLu(); }
+    });
+    plain({
+      obj: luWalk, range: 2.6,
+      prompt: function () { return luWb.state !== 'idle' ? '和卢缪博说话' : null; },
       use: function () { G.talkLu(); }
     });
 
@@ -2759,24 +2805,48 @@ window.World = (function () {
       }, undefined, function () { /* 加载失败则保留空组，交互仍在 */ });
     }
     CUR.colliders.push({ minX: -44.5, maxX: -43.9, minZ: -6.98, maxZ: -6.38 });
+    /* 老张的走姿（箱型替身）：概率起身走动，还去三楼男厕（送纸支线）。
+       碰撞盒交给 walkabouts 管：坐着时用上面固定盒，走动时由 mirror 碰撞盒跟随 */
+    const zhangWalk = npcZhang(-44.2, -6.68, 0); zhangWalk.visible = false;
+    const zWbCol = { minX: -44.48, maxX: -43.92, minZ: -6.9, maxZ: -6.46 };
+    CUR.colliders.push(zWbCol);
+    CUR.walkabouts.push({ key: 'zhang', idleG: zhangNpc, walkG: zhangWalk, col: zWbCol, mirror: true,
+      home: { x: -44.2, z: -6.68, ry: 0 },
+      strollPts: [{ x: -44.2, z: -6.68 }, { x: -42.6, z: -2.7 }, { x: -45.6, z: -2.5 }],
+      toiletPts: [{ x: -44.2, z: -6.68 }, { x: -42.5, z: -2.9 }, { x: -41.4, z: -1.7 },
+        { x: -41.0, z: -0.6 }, { x: -39.0, z: 0.2 }, { x: -35.0, z: 0.3 },
+        { x: -33.5, z: -0.8 }, { x: -33.0, z: -2.0 }, { x: -32.8, z: -3.0 }],
+      speed: 0.72, hw: 0.28, hd: 0.22, state: 'idle', t: 34 + Math.random() * 30, idx: 0, dir: 1 });
+    const zhangWb = CUR.walkabouts[CUR.walkabouts.length - 1];
     plain({
       obj: zhangNpc, range: 2.6,
       prompt: function () {
+        if (zhangWb.state !== 'idle') return null;
+        return (G.state.drink === 'coffee') ? '把咖啡端给老张' : '和张老师说话';
+      },
+      use: function () { G.talkZhang(); }
+    });
+    plain({
+      obj: zhangWalk, range: 2.6,
+      prompt: function () {
+        if (zhangWb.state === 'idle') return null;
+        if (G.state.zhangToilet === 'waiting' || G.state.zhangToilet === 'needPaper') {
+          return G.state.paper > 0 ? '把抽纸递给老张' : '老张 · 厕所里';
+        }
         return (G.state.drink === 'coffee') ? '把咖啡端给老张' : '和张老师说话';
       },
       use: function () { G.talkZhang(); }
     });
 
-    /* 张赫伦（二维火柴人）：在自己工位（南排东端）后面来回踱步 */
+    /* 张赫伦（二维火柴人）：平时站在工位（南排东端）后面，概率来回踱步 */
     const helenNpc = npcHelen(-41.6, -4.9, -Math.PI / 2);
-    const hCol = { minX: -41.68, maxX: -41.52, minZ: -4.98, maxZ: -4.82 };
+    const hCol = { minX: -41.76, maxX: -41.44, minZ: -4.98, maxZ: -4.82 };
     CUR.colliders.push(hCol);
-    CUR.patrols.push({
-      g: helenNpc, col: hCol,
-      pts: [{ x: -41.6, z: -4.9 }, { x: -41.6, z: -6.3 }],
-      idx: 0, dir: 1, wait: 1.6, speed: 0.6, hw: 0.16, hd: 0.08,
-      faceA: Math.PI, faceB: 0.3
-    });
+    CUR.walkabouts.push({ key: 'helen', idleG: helenNpc, walkG: helenNpc, col: hCol, mirror: true,
+      home: { x: -41.6, z: -4.9, ry: -Math.PI / 2 },
+      strollPts: [{ x: -41.6, z: -4.9 }, { x: -41.6, z: -6.3 }],
+      toiletPts: null,
+      speed: 0.6, hw: 0.16, hd: 0.08, state: 'idle', t: 12 + Math.random() * 20, idx: 0, dir: 1 });
     plain({
       obj: helenNpc, range: 2.6,
       prompt: function () { return '和张赫伦说话'; },
@@ -3807,7 +3877,7 @@ window.World = (function () {
   function newFloor(n) {
     const c = {
       n, group: new THREE.Group(), colliders: [], interacts: [],
-      lamps: [], doors: [], triggers: [], fans: [], patrols: []
+      lamps: [], doors: [], triggers: [], fans: [], patrols: [], walkabouts: []
     };
     c.group.position.y = (n - 1) * WALL_H;
     scene.add(c.group);
@@ -3817,7 +3887,7 @@ window.World = (function () {
 
   const api = {
     floors: STATE.floors,
-    colliders: [], interacts: [], lamps: [], doors: [], triggers: [], patrols: [],
+    colliders: [], interacts: [], lamps: [], doors: [], triggers: [], patrols: [], walkabouts: [],
     current: 2,
     showFloor: function (n) {
       const f = STATE.floors[n];
@@ -3830,6 +3900,7 @@ window.World = (function () {
       api.doors = f.doors;
       api.triggers = f.triggers;
       api.patrols = f.patrols;
+      api.walkabouts = f.walkabouts;
       api.spawn = f.spawn;
     },
     setFloor: function (n) {
@@ -3844,6 +3915,7 @@ window.World = (function () {
       api.doors = f.doors;
       api.triggers = f.triggers;
       api.patrols = f.patrols;
+      api.walkabouts = f.walkabouts;
       api.spawn = f.spawn;
       return f.spawn;
     },

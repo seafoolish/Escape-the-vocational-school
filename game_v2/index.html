@@ -224,6 +224,54 @@
   .ph-tip{margin-top:16px;font-size:11px;letter-spacing:.26em;color:#6d6a5e;}
 
   /* ---------- 电脑（水产的登录界面 / 桌面） ---------- */
+  #ipad{position:absolute;inset:0;z-index:31;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    background:rgba(3,4,5,.72);backdrop-filter:blur(3px);}
+  #ipad.hidden{display:none;}
+  .ip-body{width:min(780px,94vw);aspect-ratio:1554/1080;background:#1b1c20;border-radius:22px;padding:13px;
+    box-shadow:0 34px 90px rgba(0,0,0,.85), inset 0 0 4px rgba(0,0,0,.3);}
+  .ip-screen{width:100%;height:100%;border-radius:10px;background:#05060a center/cover;overflow:hidden;position:relative;}
+  .ip-swipe{position:absolute;bottom:12px;left:0;right:0;text-align:center;font-size:13px;letter-spacing:.2em;
+    color:rgba(255,255,255,.95);text-shadow:0 1px 6px rgba(150,60,110,.8);cursor:pointer;padding:8px;user-select:none;animation:ipFloat 1.6s ease-in-out infinite;}
+  @keyframes ipFloat{50%{transform:translateY(-4px)}}
+  .ip-dim{position:absolute;inset:0;background:rgba(40,16,36,.45);}
+  .ip-pass-tip{position:absolute;top:15%;left:0;right:0;text-align:center;font-size:15px;letter-spacing:.3em;color:#fff;text-shadow:0 1px 8px rgba(150,60,110,.7);}
+  .ip-dots{position:absolute;top:23%;left:0;right:0;display:flex;gap:18px;justify-content:center;}
+  .ip-dots i{width:13px;height:13px;border-radius:50%;border:1.5px solid rgba(255,255,255,.85);display:block;}
+  .ip-dots i.on{background:#fff;}
+  .ip-dots.err i{border-color:#ff8a7a;animation:phShake .32s;}
+  .ip-kp{position:absolute;left:50%;transform:translateX(-50%);bottom:5%;display:grid;grid-template-columns:repeat(3,64px);gap:10px;}
+  .ip-kp button{appearance:none;border:none;border-radius:50%;width:60px;height:60px;margin:0 auto;
+    background:rgba(255,255,255,.28);color:#fff;font-size:22px;font-weight:300;cursor:pointer;font-family:inherit;}
+  .ip-kp button:hover{background:rgba(255,255,255,.45);}
+  .ip-kp button:active{transform:scale(.93);}
+  .ip-zone{position:absolute;cursor:pointer;border-radius:12px;}
+  .ip-zone:hover{background:rgba(255,255,255,.12);}
+  .ip-app{position:absolute;width:7.4%;cursor:pointer;text-align:center;}
+  .ip-app .ic{width:100%;aspect-ratio:1;border-radius:22%;background:linear-gradient(145deg,#fff,#ffe9f2);
+    display:flex;align-items:center;justify-content:center;font-size:26px;box-shadow:0 3px 10px rgba(150,60,110,.35);}
+  .ip-app .nm{margin-top:3px;font-size:10px;color:#fff;text-shadow:0 1px 4px rgba(150,60,110,.9);}
+  .ip-toast{position:absolute;bottom:14%;left:50%;transform:translateX(-50%);background:rgba(30,20,30,.88);color:#ffeef6;
+    font-size:12.5px;letter-spacing:.08em;padding:8px 18px;border-radius:16px;transition:opacity .4s;white-space:nowrap;}
+  .ip-toast.out{opacity:0;}
+  .ip-draw{position:absolute;inset:0;background:#f6f2ea;display:flex;flex-direction:column;}
+  .ip-draw-bar{height:34px;display:flex;align-items:center;gap:6px;padding:0 10px;background:#efe6da;border-bottom:1px solid #ddd0c0;flex:none;}
+  .ip-draw-title{font-size:12px;color:#8a6a72;letter-spacing:.2em;margin-right:6px;}
+  .ip-clr{width:18px;height:18px;border-radius:50%;border:1.5px solid rgba(0,0,0,.15);cursor:pointer;padding:0;}
+  .ip-tool{border:1px solid #cbb8a8;background:#fff;border-radius:6px;font-size:11px;padding:3px 8px;cursor:pointer;color:#6a5a50;font-family:inherit;}
+  .ip-tool.back{margin-left:auto;}
+  .ip-cv{flex:1;touch-action:none;cursor:crosshair;}
+  .ip-wx{position:absolute;inset:0;background:#f2ede8;display:flex;flex-direction:column;color:#3a3230;}
+  .ip-wx-bar{height:38px;display:flex;align-items:center;gap:10px;padding:0 12px;background:#e8e0d8;border-bottom:1px solid #d8ccc0;
+    font-size:14px;font-weight:600;letter-spacing:.1em;flex:none;}
+  .ip-wx-back{font-size:20px;cursor:pointer;color:#8a7a70;padding:0 6px;}
+  .ip-wx-list{flex:1;overflow-y:auto;}
+  .ip-wx-item{display:flex;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid #e4dcd2;cursor:pointer;}
+  .ip-wx-item:hover{background:#eae2d8;}
+  .ip-wx-item .av{width:40px;height:40px;border-radius:8px;background:#d8a7b8;color:#fff;display:flex;align-items:center;justify-content:center;font-size:16px;flex:none;}
+  .ip-wx-item .nm{font-size:13.5px;font-weight:600;}
+  .ip-wx-item .pv{font-size:11.5px;color:#9a8d84;margin-top:2px;max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .ip-wx-msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;}
+
   #pc{position:absolute;inset:0;z-index:31;display:flex;flex-direction:column;align-items:center;justify-content:center;
     background:rgba(3,4,5,.74);backdrop-filter:blur(3px);}
   #pc.hidden{display:none;}
@@ -337,6 +385,13 @@
     </div>
   </div>
 
+
+  <div class="hidden" id="ipad">
+    <div class="ip-body">
+      <div class="ip-screen" id="ipScreen"></div>
+    </div>
+    <div class="ph-tip">ESC / I 放下 iPad · 锁屏密码在速写本上</div>
+  </div>
 
   <div data-page-node-id="jJZihDp0bCt6lFDePMvcMg" class="hidden" id="pc">
     <div data-page-node-id="CN9nXOdtGW1JXXezJzRwLT" class="pc-mon">
