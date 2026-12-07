@@ -1,3 +1,2 @@
-Downloads/
-*.log
-node_modules/
+# 老张模型的原始 OBJ 导出（142MB，超过 GitHub 单文件 100MB 上限；游戏实际用的是 game_v2/model/laozhang_rigged.glb）
+model_export/*.obj
