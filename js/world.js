@@ -2,8 +2,8 @@
    场景：上海市现代职业技术学校 番禺路137号 教学楼
    四层，每层独立 group，只渲染当前层
      1F  烹饪实训室 / 门厅 / 大门
-     2F  北侧：男厕·女厕 / 25305 / 25402 / 25401 / 班主任办公室 / 文印室 / 教师办公室
-         南侧：教师食堂（单门）/ 24305 / 25403(210) / 24403 / 西楼梯 / 教师办公室×2 / 走廊尽头打印机
+     2F  北侧：男厕·女厕 / 25403(210) / 25402 / 25401 / 班主任办公室 / 文印室 / 教师办公室
+         南侧：教师食堂（单门）/ 24305 / 25305 / 24403 / 西楼梯 / 教师办公室×2 / 走廊尽头打印机
      3F  北侧：男厕·女厕 / 24402 / 24401 / 教师办公室 / 316 训练队（走廊尽头）
          南侧：教师休息室 / 备用教室×2 / 会议室 / 教师办公室 / 西楼梯 / 314 活动室
      4F  电脑房 / 心理活动室 / 楼梯
@@ -1359,15 +1359,15 @@ window.World = (function () {
   function build2F() {
     CUR = newFloor(2);
 
-    /* 二楼房间表：北侧（左） 厕所 / 25305 / 25402 / 25401 / 班主任办公室 / 文印室
-                  南侧（右） 食堂 / 24305 / 25403(210) / 24403 / 教师办公室×2 */
+    /* 二楼房间表：北侧（左） 厕所 / 25403 / 25402 / 25401 / 班主任办公室 / 文印室
+                  南侧（右） 食堂 / 24305 / 25305 / 24403 / 教师办公室×2 */
     const NCLS = [
-      { x1: -10.8, x2: 0.2, nm: '25305', t1: '笃行致远', t2: '星光不负', major: '大数据专业' },
       { x1: -22.0, x2: -11.0, nm: '25402', t1: '逐梦前行', t2: '不负韶华', major: '西点专业' },
       { x1: -33.2, x2: -22.2, nm: '25401', t1: '匠心筑梦', t2: '青春有为', major: '中餐专业' }
     ];
     const SCLS = [
-      { x1: -9.4, x2: 1.6, nm: '24305', t1: '向阳而生', t2: '一路生花', major: '大数据专业', light: true },
+      { x1: -9.4, x2: 1.6, nm: '24305', t1: '向阳而生', t2: '一路生花', major: '大数据专业', plateNm: '25403', plateMajor: '计算机网络技术', light: true },
+      { x1: -20.6, x2: -9.6, nm: '25305', t1: '笃行致远', t2: '星光不负', major: '大数据专业' },
       { x1: -31.8, x2: -20.8, nm: '24403', t1: '砺剑青春', t2: '未来可期', major: '计算机网络技术', light: true }
     ];
     const clsOpen = (list) => {
@@ -1385,6 +1385,10 @@ window.World = (function () {
       { x1: -47.5, x2: -46.5 },                 // 走廊尽头教师办公室
       { x1: -39.2, x2: -38.2 },                 // 文印室
       { x1: -34.8, x2: -33.8 },                 // 班主任办公室
+      { x1: -10.6, x2: -9.6 },                  // 210 后门
+      { x1: -8.4, x2: -6.0 },                   // 210 窗 1
+      { x1: -5.7, x2: -3.3 },                   // 210 窗 2
+      { x1: -1.2, x2: -0.2 },                   // 210 前门
       { x1: 3.0, x2: 4.0 },                     // 女厕
       { x1: 6.6, x2: 7.6 }                      // 男厕
     ].concat(clsOpen(NCLS));
@@ -1392,10 +1396,6 @@ window.World = (function () {
     const south = [
       { x1: -36.2, x2: -35.2 },                 // 教师办公室 1
       { x1: -33.6, x2: -32.6 },                 // 教师办公室 2
-      { x1: -20.4, x2: -19.4 },                 // 210 后门
-      { x1: -18.2, x2: -15.8 },                 // 210 窗 1
-      { x1: -15.5, x2: -13.1 },                 // 210 窗 2
-      { x1: -11.0, x2: -10.0 },                 // 210 前门
       { x1: 2.05, x2: 3.15 }                    // 教师食堂 单门（两侧墙体各吃 11cm，净宽留 0.88）
     ].concat(clsOpen(SCLS));
 
@@ -1403,29 +1403,29 @@ window.World = (function () {
 
     const CZc = -6.0;
 
-    /* ---- 25403（210）外壳（南侧，原 25305 的位置；布局与北侧时镜像） ---- */
-    slab(-20.6, SZ1, -9.6, SB2, M.floorRoom, 0);
-    slab(-20.6, SZ1, -9.6, SB2, M.ceil, WALL_H, true);
-    wall(-20.6, SB2, -9.6, SB2);
-    wall(-20.6, SZ1, -20.6, SB2);
-    wall(-9.6, SZ1, -9.6, SB2);
-    for (const wx of [-17.0, -14.3]) {
-      box(2.4, 0.95, T, wx, 0.475, CZ2, M.wall, { unit: 2.0 });
-      windowUnit(wx, CZ2, 2.4, 1.55, 999, 'z', 'glass');
-      box(2.5, 0.06, 0.22, wx, 0.98, CZ2 + 0.16, M.white, { unit: 0.6 });
+    /* ---- 25403（210）外壳 ---- */
+    slab(RX1, RZ1, RX2, RZ2, M.floorRoom, 0);
+    slab(RX1, RZ1, RX2, RZ2, M.ceil, WALL_H, true);
+    wall(RX1, RZ1, RX2, RZ1);
+    wall(RX1, RZ1, RX1, RZ2);
+    wall(RX2, RZ1, RX2, RZ2);
+    for (const wx of [-7.2, -4.5]) {
+      box(2.4, 0.95, T, wx, 0.475, CZ1, M.wall, { unit: 2.0 });
+      windowUnit(wx, CZ1, 2.4, 1.55, 999, 'z', 'glass');
+      box(2.5, 0.06, 0.22, wx, 0.98, CZ1 - 0.16, M.white, { unit: 0.6 });
     }
 
-    /* ---- 前黑板（东墙，正对课桌；门在左手边） ---- */
-    const bx = -9.72;
+    /* ---- 前黑板（东墙，正对课桌；门在右手边） ---- */
+    const bx = RX2 - 0.12;
     const bd = new THREE.Mesh(new THREE.PlaneGeometry(7.0, 1.35), M.board);
     bd.rotation.y = -Math.PI / 2;
-    bd.position.set(bx, 2.05, 5.0); add(bd);
-    box(0.06, 0.05, 7.2, bx - 0.03, 2.74, 5.0, M.metalLight);
-    box(0.06, 0.05, 7.2, bx - 0.03, 1.36, 5.0, M.metalLight);
-    box(0.04, 1.45, 2.5, bx + 0.01, 2.05, 5.0, M.dark);
+    bd.position.set(bx, 2.05, CZc); add(bd);
+    box(0.06, 0.05, 7.2, bx - 0.03, 2.74, CZc, M.metalLight);
+    box(0.06, 0.05, 7.2, bx - 0.03, 1.36, CZc, M.metalLight);
+    box(0.04, 1.45, 2.5, bx + 0.01, 2.05, CZc, M.dark);
     const scr = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.35), M.screen);
     scr.rotation.y = -Math.PI / 2;
-    scr.position.set(bx - 0.04, 2.05, 5.0); add(scr);
+    scr.position.set(bx - 0.04, 2.05, CZc); add(scr);
 
     item(bd, {
       prompt: () => '看黑板', range: 6.5,
@@ -1438,12 +1438,12 @@ window.World = (function () {
     // 国旗（挂在黑板正上方，贴墙）
     const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.42), M.flag);
     flag.rotation.y = -Math.PI / 2;
-    flag.position.set(bx - 0.03, 3.04, 5.0); add(flag);
+    flag.position.set(bx - 0.03, 3.04, CZc); add(flag);
 
     /* ---- 讲台 + 台阶 ---- */
-    box(1.2, 0.12, 6.2, -10.32, 0.06, 5.0, M.floorBeige, { unit: 0.6 });
-    const podium = box(0.7, 1.02, 1.75, -10.9, 0.63, 5.0, M.white, { unit: 0.9, collide: true });
-    box(0.3, 0.02, 0.62, -10.9, 1.14, 4.55, M.dark, { uv: false, cast: false });
+    box(1.2, 0.12, 6.2, RX2 - 0.72, 0.06, CZc, M.floorBeige, { unit: 0.6 });
+    const podium = box(0.7, 1.02, 1.75, RX2 - 1.3, 0.63, CZc, M.white, { unit: 0.9, collide: true });
+    box(0.3, 0.02, 0.62, RX2 - 1.3, 1.14, CZc + 0.45, M.dark, { uv: false, cast: false });
 
     item(podium, {
       prompt: () => (G.state.fuseTaken ? '讲台柜 · 空的' : '打开讲台柜'),
@@ -1460,7 +1460,7 @@ window.World = (function () {
     /* ---- 点名册 ---- */
     const ros = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.58), M.roster);
     ros.rotation.x = -Math.PI / 2; ros.rotation.z = 0.08;
-    ros.position.set(-10.9, 1.145, 5.35); add(ros);
+    ros.position.set(RX2 - 1.3, 1.145, CZc - 0.35); add(ros);
     item(ros, {
       prompt: () => '翻点名册', range: 2.6,
       use: () => {
@@ -1470,8 +1470,8 @@ window.World = (function () {
     });
 
     /* ---- 课桌：五列，前四列各 4 人，第五列 5 人 ---- */
-    const rowsX = [-12.7, -14.15, -15.6, -17.05, -18.5];
-    const colsZ = [7.9, 6.45, 5.0, 3.55, 2.1];
+    const rowsX = [-2.9, -4.35, -5.8, -7.25, -8.7];
+    const colsZ = [CZc - 2.9, CZc - 1.45, CZc, CZc + 1.45, CZc + 2.9];
     const perCol = [5, 5, 4, 4, 4];   // 22 个学号：靠墙两列各 5 人，其余三列各 4 人
     let herChair = null;
     let emptyDesk = null;
@@ -1511,7 +1511,7 @@ window.World = (function () {
     const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.11),
       new THREE.MeshStandardMaterial({ map: TEX.deskTag, roughness: 0.9 }));
     tag.rotation.x = -Math.PI / 2; tag.rotation.z = 0.9;
-    tag.position.set(HX - 0.13, 0.772, HZ + 0.2); add(tag);
+    tag.position.set(HX - 0.13, 0.772, HZ - 0.2); add(tag);
 
     // 抽屉（面板 + 抽屉盒，拉开时整体滑出）
     const drawer = new THREE.Group();
@@ -1525,7 +1525,7 @@ window.World = (function () {
     dHole.position.set(-0.03, 0.02, 0); drawer.add(dHole);
     // 抽屉里的画本（封面署名：水产）
     const bkG = new THREE.Group();
-    bkG.position.set(0.14, 0.062, -0.10);
+    bkG.position.set(0.14, 0.062, 0.10);
     drawer.add(bkG);
     const bkCover = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.018, 0.12), M.bookCover);
     bkCover.castShadow = true; bkG.add(bkCover);
@@ -1539,7 +1539,7 @@ window.World = (function () {
     bkPlate.position.y = 0.012; bkG.add(bkPlate);
 
     const dstate = { open: false, taken: false };
-    const fl = makeFlashlight(HX - 0.16, 0.80, HZ - 0.02);
+    const fl = makeFlashlight(HX - 0.16, 0.80, HZ + 0.02);
     fl.visible = false; add(fl);
     item(drawer, {
       prompt: () => (dstate.taken ? null : (dstate.open ? '拿走 手电筒' : '拉开自己的抽屉')),
@@ -1569,7 +1569,7 @@ window.World = (function () {
     // 我的笔记本
     const note = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.4), M.paper);
     note.rotation.x = -Math.PI / 2; note.rotation.z = -0.15;
-    note.position.set(HX + 0.05, 0.773, HZ - 0.2); add(note);
+    note.position.set(HX + 0.05, 0.773, HZ + 0.2); add(note);
     item(note, {
       prompt: () => '读我的笔记本', range: 2.4,
       use: () => {
@@ -1582,7 +1582,7 @@ window.World = (function () {
     if (emptyDesk) {
       // 椅子整个塞到桌子底下，只露出一点边
       emptyDesk.chair.position.x += 0.30;
-      emptyDesk.chair.position.z -= 0.02;
+      emptyDesk.chair.position.z += 0.02;
 
       // 桌面上一层灰
       const dust = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.42),
@@ -1595,13 +1595,13 @@ window.World = (function () {
         new THREE.MeshStandardMaterial({ map: TEX.vacTag, roughness: 0.9, side: THREE.DoubleSide }));
       card.rotation.y = Math.PI * 0.26;   // 斜向走道，从座位和过道都能看清
       card.rotation.x = -0.14;
-      card.position.set(emptyDesk.x + 0.03, 0.874, emptyDesk.z - 0.03); add(card);
+      card.position.set(emptyDesk.x + 0.03, 0.874, emptyDesk.z + 0.03); add(card);
 
       // 桌沿上的学号牌
       const num = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.07),
         new THREE.MeshStandardMaterial({ map: TEX.numPlate('13'), roughness: 0.9 }));
       num.rotation.x = -Math.PI / 2; num.rotation.z = Math.PI / 2;
-      num.position.set(emptyDesk.x + 0.24, 0.772, emptyDesk.z + 0.16); add(num);
+      num.position.set(emptyDesk.x + 0.24, 0.772, emptyDesk.z - 0.16); add(num);
 
       plain({
         obj: emptyDesk.chair, range: 2.4,
@@ -1616,9 +1616,9 @@ window.World = (function () {
     // 靠门最后一排：留级的学长（没有学号）
     const sx0 = rowsX[4], sz0 = colsZ[4];
     const seniorDesk = desk(sx0, sz0, -Math.PI / 2 + 0.14);
-    const seniorChair = chair(sx0 - 0.6, sz0 + 0.05, -Math.PI / 2 + 0.2);
+    const seniorChair = chair(sx0 - 0.6, sz0 - 0.05, -Math.PI / 2 + 0.2);
     // 桌肚里压着的旧课本
-    box(0.26, 0.05, 0.34, sx0 + 0.02, 0.665, sz0 + 0.06, M.paperOld, { unit: 0.5, cast: false });
+    box(0.26, 0.05, 0.34, sx0 + 0.02, 0.665, sz0 - 0.06, M.paperOld, { unit: 0.5, cast: false });
     plain({
       obj: seniorDesk, range: 3.0,
       prompt: () => '学长的桌子',
@@ -1633,13 +1633,13 @@ window.World = (function () {
       use: () => G.say('椅背上搭着一件洗到发白的校服外套，袖口磨破了。<br>尺码比你穿的大两号。', 5600)
     });
 
-    /* ---- 后墙黑板报 + 铁皮柜（西墙） ---- */
-    const ex = -20.48;
+    /* ---- 后墙黑板报 + 铁皮柜（东墙） ---- */
+    const ex = RX1 + 0.12;
     const nb = new THREE.Mesh(new THREE.PlaneGeometry(5.0, 1.35), M.news);
     nb.rotation.y = Math.PI / 2;
-    nb.position.set(ex, 2.15, 5.4); add(nb);
-    box(0.06, 0.05, 5.2, ex + 0.03, 2.85, 5.4, M.metalLight);
-    box(0.06, 0.05, 5.2, ex + 0.03, 1.45, 5.4, M.metalLight);
+    nb.position.set(ex, 2.15, CZc - 0.4); add(nb);
+    box(0.06, 0.05, 5.2, ex + 0.03, 2.85, CZc - 0.4, M.metalLight);
+    box(0.06, 0.05, 5.2, ex + 0.03, 1.45, CZc - 0.4, M.metalLight);
     item(nb, {
       prompt: () => '看黑板报', range: 3.4,
       use: () => {
@@ -1648,20 +1648,20 @@ window.World = (function () {
       }
     });
 
-    const lockers = box(0.46, 1.42, 5.4, -20.2, 0.71, 5.4, M.locker, { unit: 1.75, collide: true });
+    const lockers = box(0.46, 1.42, 5.4, RX1 + 0.4, 0.71, CZc - 0.4, M.locker, { unit: 1.75, collide: true });
     plain({
       obj: lockers, range: 2.8,
       prompt: () => (G.state.cabOpen ? '储物柜 · 已打开' : '储物柜 · 四位密码'),
       use: () => { if (!G.state.cabOpen) G.openKeypad(); }
     });
 
-    /* ---- 外墙（南墙）：三扇大窗 + 窗帘，空调和海报挪到前部 ---- */
-    for (const wx of [-18.4, -16.0, -13.6]) {
-      extWindow(wx, SB2, -1, 2.0, 1.9, { half: wx === -16.0 });
+    /* ---- 外墙（北墙）：三扇大窗 + 窗帘，空调和海报挪到前部 ---- */
+    for (const wx of [-8.6, -6.2, -3.8]) {
+      extWindow(wx, RZ1, 1, 2.0, 1.9, { half: wx === -6.2 });
     }
-    box(0.95, 0.3, 0.24, -11.7, 2.95, SB2 - 0.16, M.white, { unit: 0.6 });
-    for (const fx of [-16.8, -14.0]) {
-      const fan = new THREE.Group(); fan.position.set(fx, 3.12, 5.4); add(fan);
+    box(0.95, 0.3, 0.24, -1.9, 2.95, RZ1 + 0.16, M.white, { unit: 0.6 });
+    for (const fx of [-7.0, -4.2]) {
+      const fan = new THREE.Group(); fan.position.set(fx, 3.12, CZc - 0.4); add(fan);
       const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.1, 10), M.white);
       fan.add(hub);
       for (let i = 0; i < 3; i++) {
@@ -1672,34 +1672,35 @@ window.World = (function () {
       CUR.fans = CUR.fans || []; CUR.fans.push(fan);
     }
     const eye = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.6), M.posterEye);
-    eye.position.set(-10.75, 1.85, SB2 - 0.13); eye.rotation.y = Math.PI; add(eye);
+    eye.position.set(-0.95, 1.85, RZ1 + 0.13); add(eye);
     const sc = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.74), M.posterSC);
-    sc.position.set(-10.2, 1.9, SB2 - 0.13); sc.rotation.y = Math.PI; add(sc);
+    sc.position.set(-0.4, 1.9, RZ1 + 0.13); add(sc);
 
     // 窗边桌旁丢着的黑色双肩包（实拍里靠窗那排）
-    const bpG = new THREE.Group(); bpG.position.set(-16.85, 0, 8.25); bpG.rotation.y = 0.5; add(bpG);
+    const bpG = new THREE.Group(); bpG.position.set(-7.05, 0, -9.25); bpG.rotation.y = 0.5; add(bpG);
     const bpBody = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.2), M.pants);
     bpBody.position.y = 0.21; bpBody.rotation.x = -0.12; bpBody.castShadow = true; bpG.add(bpBody);
     const bpPocket = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.2, 0.06), M.dark);
     bpPocket.position.set(0, 0.14, 0.12); bpG.add(bpPocket);
 
     // 垃圾桶（25403 教室后面没有饮水机）
-    box(0.34, 0.5, 0.34, -20.0, 0.25, 8.0, M.metal, { unit: 0.5, collide: true });
+    box(0.34, 0.5, 0.34, RX1 + 0.6, 0.25, RZ1 + 0.6, M.metal, { unit: 0.5, collide: true });
 
     // 灯
-    for (const lx of [-18.2, -15.0]) for (const lz of [3.3, 6.7]) {
+    for (const lx of [-8.4, -5.2]) for (const lz of [CZc - 1.7, CZc + 1.7]) {
       tube(lx, 2.92, lz, { w: 1.3, on: false, flick: 0.25 });
     }
 
-    /* ---- 两扇门（都在走廊墙：东端前门、西端后门） ---- */
+    /* ---- 两扇门（都在走廊墙：西端前门、东端后门） ---- */
     CUR.doors.class210 = makeDoor({
-      x: -11.0, z: CZ2, ry: 0, w: 1.0, key: 'class210',
+      x: -1.2, z: RZ2, ry: 0, w: 1.0, key: 'class210',
       label: '210 前门', name: '210', sub: '25403', swing: 1.5
     });
     CUR.doors.class210b = makeDoor({
-      x: -20.4, z: CZ2, ry: 0, w: 1.0, key: 'class210b',
-      label: '210 后门', name: '210', sub: '25403', swing: 1.5
+      x: -10.6, z: RZ2, ry: 0, w: 1.0, key: 'class210b',
+      label: '210 后门', name: '210', sub: '25403', swing: -1.5
     });
+
 
 
     /* ---- 教师食堂（南侧，只有一扇门，不是敞开的大窗口） ---- */
@@ -1795,20 +1796,6 @@ window.World = (function () {
     shell(-37.4, -33.4, RZ1, RZ2, 's', M.floorBeige);
     banzhurenOffice(-37.4, -33.4);
     shell(-41.6, -37.6, RZ1, RZ2, 's', M.floorBeige);
-    /* 文印室：打印机 + 一包抽纸（老张厕所支线的纸） */
-    box(1.1, 0.75, 0.7, -39.6, 0.375, RZ1 + 0.7, M.white, { unit: 0.7, collide: true });
-    box(0.9, 0.16, 0.5, -39.6, 0.83, RZ1 + 0.7, M.dark, { uv: false, cast: false });
-    const tissue = box(0.22, 0.12, 0.12, -39.25, 0.97, RZ1 + 0.72, M.cream, { unit: 0.4 });
-    item(tissue, {
-      prompt: function () { return G.state.paper > 0 ? null : '拿一包抽纸'; },
-      range: 2.4,
-      use: function () {
-        if (G.state.paper > 0) return;
-        detach(tissue);
-        G.pickup('paper');
-        G.say('从打印机上拿了一包抽纸。', 3200);
-      }
-    });
     shell(-48.4, -41.8, RZ1, RZ2, 's', M.floorBeige);
 
     /* ---- 南侧：西楼梯移到这里（原两间教师办公室的位置），办公室往东挪 ---- */
@@ -2220,74 +2207,31 @@ window.World = (function () {
     return g;
   }
 
-  /* ---- 虞佳慧学姐（坐姿）：超天酱风——双马尾渐变发尾 + 大动漫眼 + 天使翅膀光环 ---- */
+  /* ---- 虞佳慧学姐（坐姿）：头上有翅膀的异头 ---- */
   function npcYu(x, z, ry) {
     const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry || 0; add(g);
-    sitBase(g, M.white, M.white);
-    const hairD = new THREE.MeshStandardMaterial({ color: 0x2c2c50, roughness: 0.6 });
-    const hairP = new THREE.MeshStandardMaterial({ color: 0xff9ad2, roughness: 0.55 });
-    const navy = new THREE.MeshStandardMaterial({ color: 0x3a4a8c, roughness: 0.7 });
-    const bowM = new THREE.MeshStandardMaterial({ color: 0xe04878, roughness: 0.6 });
-    // 百褶裙
-    const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.18, 0.4), navy);
-    skirt.position.set(0, 0.58, 0.08); g.add(skirt);
-    // 水手领 + 胸前蝴蝶结
-    const collar = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.14, 0.32), navy);
-    collar.position.set(0, 1.08, -0.02); g.add(collar);
-    for (const s of [-1, 1]) {
-      const bw = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.06, 0.03), bowM);
-      bw.position.set(s * 0.05, 1.0, 0.17); bw.rotation.z = s * 0.5; g.add(bw);
-    }
-    const knot = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.04), bowM);
-    knot.position.set(0, 1.0, 0.17); g.add(knot);
-    // 头 + 动漫脸
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.24), M.skin);
+    sitBase(g, M.creamCloth, M.pants);
+    const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.16, 0.36), M.chairOffice);
+    skirt.position.set(0, 0.56, 0.1); g.add(skirt);
+    // 异头：白瓷蛋形头，没有五官
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 12),
+      new THREE.MeshStandardMaterial({ color: 0xf2eee6, roughness: 0.32 }));
+    head.scale.set(1, 1.2, 1.05);
     head.position.y = 1.36; head.castShadow = true; g.add(head);
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.26),
-      new THREE.MeshBasicMaterial({ map: TEX.yuFace }));
-    face.position.set(0, 1.36, 0.121); g.add(face);
-    // 刘海 + 侧发 + 后发
-    const bangs = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.06), hairD);
-    bangs.position.set(0, 1.5, 0.1); g.add(bangs);
-    for (const s of [-1, 1]) {
-      const lock = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.08), hairD);
-      lock.position.set(s * 0.13, 1.36, 0.06); g.add(lock);
-    }
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.3, 0.08), hairD);
-    back.position.set(0, 1.35, -0.12); g.add(back);
-    // 十字发夹（刘海两侧）
-    for (const s of [-1, 1]) {
-      const h1 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.014, 0.012), hairP);
-      h1.position.set(s * 0.08, 1.52, 0.134); g.add(h1);
-      const h2 = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.05, 0.012), hairP);
-      h2.position.set(s * 0.08, 1.52, 0.134); g.add(h2);
-    }
-    // 双马尾：星星发绳 + 藏青 → 粉色渐变发尾
-    for (const s of [-1, 1]) {
-      const tie = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.07), hairP);
-      tie.position.set(s * 0.19, 1.42, -0.02); g.add(tie);
-      const t1 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.3, 0.1), hairD);
-      t1.position.set(s * 0.235, 1.24, -0.02); t1.rotation.z = -s * 0.12; g.add(t1);
-      const t2 = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.24, 0.085), hairP);
-      t2.position.set(s * 0.27, 0.98, -0.02); t2.rotation.z = -s * 0.12; g.add(t2);
-    }
-    // 天使光环
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.014, 8, 24),
-      new THREE.MeshBasicMaterial({ color: 0xfff3b0 }));
-    halo.position.y = 1.68; halo.rotation.x = Math.PI / 2 - 0.12; g.add(halo);
-    // 头上的小翅膀（保留天使设定）
+    // 头上的白色羽翼（两侧展开）
     for (const s of [-1, 1]) {
       for (let i = 0; i < 3; i++) {
-        const w = new THREE.Mesh(new THREE.BoxGeometry(0.15 - i * 0.022, 0.04, 0.02),
+        const w = new THREE.Mesh(new THREE.BoxGeometry(0.2 - i * 0.03, 0.045, 0.02),
           new THREE.MeshStandardMaterial({ color: 0xf6f2ea, roughness: 0.55 }));
-        w.position.set(s * (0.14 + i * 0.05), 1.56 + i * 0.055, -0.05);
-        w.rotation.z = s * (0.5 + i * 0.28);
+        w.position.set(s * (0.18 + i * 0.07), 1.44 + i * 0.075, -0.02);
+        w.rotation.z = s * (0.55 + i * 0.3);
         g.add(w);
       }
     }
     CUR.colliders.push({ minX: x - 0.28, maxX: x + 0.28, minZ: z - 0.28, maxZ: z + 0.28 });
     return g;
   }
+
   function coffeeStation(x, z, ry) {
     const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; add(g);
     const cab = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.74, 0.5), M.woodDesk);
@@ -2318,14 +2262,24 @@ window.World = (function () {
   function chopStation(x, y, z) {
     const g = new THREE.Group(); g.position.set(x, y, z); add(g);
     const holder = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, 0.24), M.glass);
-    holder.position.y = 0.11; g.add(holder);
-    // 盒里的一次性筷子（细棒，斜插着）
-    for (let i = 0; i < 8; i++) {
-      const st = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.24, 5), M.cream);
-      st.position.set(-0.12 + (i % 4) * 0.08, 0.2, -0.05 + Math.floor(i / 4) * 0.1);
-      st.rotation.z = (i % 3 - 1) * 0.08;
-      g.add(st);
+    holder.position.set(0, 0.11, 0); g.add(holder);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.025, 0.26), M.metalLight);
+    frame.position.set(0, 0.225, 0); g.add(frame);
+    for (let i = 0; i < 16; i++) {
+      const stick = new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.3, 0.011), M.paperOld);
+      stick.position.set(-0.12 + (i % 6) * 0.045, 0.16, -0.06 + Math.floor(i / 6) * 0.06);
+      stick.rotation.z = (Math.random() - 0.5) * 0.12;
+      stick.rotation.x = (Math.random() - 0.5) * 0.1;
+      g.add(stick);
     }
+    // 旁边一摞带纸套的
+    for (let i = 0; i < 6; i++) {
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.014, 0.055), M.paperOld);
+      pack.position.set(0.02, 0.008 + i * 0.016, 0.16);
+      pack.rotation.y = (i % 2) * 0.05;
+      g.add(pack);
+    }
+    CUR.colliders.push({ minX: x - 0.2, maxX: x + 0.2, minZ: z - 0.14, maxZ: z + 0.14 });
     return g;
   }
 
@@ -2548,12 +2502,14 @@ window.World = (function () {
       }
     }
 
-    /* 中央长桌：一整张长方形大桌，两侧各 3 个工位（无拼缝） */
-    box(3.4, 0.06, 1.76, -44.5, 0.73, -5.6, M.woodDesk, { unit: 0.9, collide: true });
-    box(3.44, 0.05, 1.8, -44.5, 0.695, -5.6, M.woodDark, { uv: false, cast: false });
+    /* 中央长桌：两排拼在一起，两侧各 3 个工位 */
+    box(3.4, 0.06, 0.86, -44.5, 0.73, -6.05, M.woodDesk, { unit: 0.9, collide: true });
+    box(3.4, 0.06, 0.86, -44.5, 0.73, -5.15, M.woodDesk, { unit: 0.9, collide: true });
+    box(3.44, 0.045, 1.76, -44.5, 0.705, -5.6, M.woodDark, { uv: false, cast: false });
     for (const dx of [-1.63, 1.63]) {
       box(0.1, 0.72, 1.66, -44.5 + dx, 0.36, -5.6, M.woodDark, { uv: false });
     }
+    box(0.1, 0.7, 1.66, -44.5, 0.35, -5.6, M.woodDark, { uv: false });
     /* 中央长桌（逆时针）：北排朝门＝我 / 卢缪博 / 空位；南排＝秦老师(空) / 老张 / 张赫伦；西短边＝学姐 */
     const myStation = workstation(-45.7, -5.95, Math.PI);   // 我的工位（水产）
     workstation(-44.6, -5.95, Math.PI);                     // 卢缪博（坐着打游戏）
@@ -2565,10 +2521,10 @@ window.World = (function () {
     workstation(-46.75, -5.6, -Math.PI / 2);
     // 我可以坐在自己位置上开电脑 / 喝饮料
     plain({
-      obj: myStation, range: 3.4,
+      obj: myStation, range: 2.4,
       prompt: function () {
         if (G.state.drink && G.state.drink !== 'coffee') return '坐下来喝一口';
-        return G.isSitting() ? '站起来（ESC）' : '坐下 · 我的工位';
+        return G.isSitting() ? '站起来' : '坐下 · 我的工位';
       },
       use: function () {
         if (G.state.drink && G.state.drink !== 'coffee') { G.drinkSelf(); return; }
@@ -2652,70 +2608,34 @@ window.World = (function () {
       }
     });
 
-    /* 卢缪博：平时坐在北排中间工位打游戏，概率起身走动 */
-    CUR.walkabouts = CUR.walkabouts || [];
+    /* 卢缪博（坐姿）：北排中间工位，戴着枕头打游戏 */
     const luNpc = npcLuSit(-44.6, -6.68, 0);
-    const luWalk = npcLu(-44.6, -6.68, 0); luWalk.visible = false;
-    const luCol = { minX: -44.88, maxX: -44.32, minZ: -6.93, maxZ: -6.43 };
-    CUR.colliders.push(luCol);
-    const luWb = { key: 'lu', idleG: luNpc, walkG: luWalk, col: luCol,
-      home: { x: -44.6, z: -6.68, ry: 0 },
-      strollPts: [{ x: -44.6, z: -6.68 }, { x: -43.6, z: -7.6 }, { x: -45.8, z: -7.7 }],
-      toiletPts: null,
-      speed: 0.55, hw: 0.26, hd: 0.2, state: 'idle', t: 20 + Math.random() * 30, idx: 0, dir: 1 };
-    CUR.walkabouts.push(luWb);
     plain({
       obj: luNpc, range: 2.6,
-      prompt: function () { return luWb.state === 'idle' ? '和卢缪博说话' : null; },
-      use: function () { G.talkLu(); }
-    });
-    plain({
-      obj: luWalk, range: 2.6,
-      prompt: function () { return luWb.state !== 'idle' ? '和卢缪博说话' : null; },
+      prompt: function () { return '和卢缪博说话'; },
       use: function () { G.talkLu(); }
     });
 
-    /* 老张：平时坐在南排中间干活，概率起身走动，还可能去厕所（没带纸支线） */
+    /* 老张（坐姿）：南排中间，三横屏前干活 */
     const zhangNpc = npcZhangSit(-44.6, -4.42, Math.PI);
-    const zhangWalk = npcZhang(-44.6, -4.42, Math.PI); zhangWalk.visible = false;
-    const zCol2 = { minX: -44.9, maxX: -44.3, minZ: -4.72, maxZ: -4.12 };
-    CUR.colliders.push(zCol2);
-    const zhangWb = { key: 'zhang', idleG: zhangNpc, walkG: zhangWalk, col: zCol2,
-      home: { x: -44.6, z: -4.42, ry: Math.PI },
-      strollPts: [{ x: -44.6, z: -4.42 }, { x: -42.9, z: -3.2 }, { x: -45.7, z: -3.3 }],
-      toiletPts: [{ x: -44.6, z: -4.42 }, { x: -42.6, z: -3.3 }, { x: -41.3, z: -1.1 },
-        { x: -43.2, z: 0.1 }, { x: -45.8, z: 0.1 }, { x: -47.6, z: -2.6 }],
-      speed: 0.72, hw: 0.28, hd: 0.22, state: 'idle', t: 34 + Math.random() * 30, idx: 0, dir: 1 };
-    CUR.walkabouts.push(zhangWb);
     plain({
       obj: zhangNpc, range: 2.6,
       prompt: function () {
-        if (zhangWb.state !== 'idle') return null;
         return (G.state.drink === 'coffee') ? '把咖啡端给老张' : '和张老师说话';
       },
       use: function () { G.talkZhang(); }
     });
-    plain({
-      obj: zhangWalk, range: 2.6,
-      prompt: function () {
-        if (zhangWb.state === 'idle') return null;
-        if (G.state.zhangToilet === 'waiting' || G.state.zhangToilet === 'needPaper') {
-          return G.state.paper > 0 ? '把抽纸递给老张' : '老张 · 厕所里';
-        }
-        return '和张老师说话';
-      },
-      use: function () { G.talkZhang(); }
-    });
 
-    /* 张赫伦（二维火柴人）：平时站在工位后面，概率来回踱步 */
+    /* 张赫伦（二维火柴人）：在自己工位（南排东端）后面来回踱步 */
     const helenNpc = npcHelen(-44.2, -4.15, Math.PI);
     const hCol = { minX: -44.36, maxX: -44.04, minZ: -4.23, maxZ: -4.07 };
     CUR.colliders.push(hCol);
-    CUR.walkabouts.push({ key: 'helen', idleG: helenNpc, walkG: helenNpc, col: hCol,
-      home: { x: -44.2, z: -4.15, ry: Math.PI },
-      strollPts: [{ x: -44.2, z: -4.15 }, { x: -42.9, z: -4.15 }],
-      toiletPts: null,
-      speed: 0.6, hw: 0.16, hd: 0.08, state: 'idle', t: 12 + Math.random() * 20, idx: 0, dir: 1 });
+    CUR.patrols.push({
+      g: helenNpc, col: hCol,
+      pts: [{ x: -44.2, z: -4.15 }, { x: -42.9, z: -4.15 }],
+      idx: 0, dir: 1, wait: 1.6, speed: 0.6, hw: 0.16, hd: 0.08,
+      faceA: Math.PI, faceB: 0.3
+    });
     plain({
       obj: helenNpc, range: 2.6,
       prompt: function () { return '和张赫伦说话'; },
@@ -2793,24 +2713,6 @@ window.World = (function () {
       new THREE.MeshBasicMaterial({ map: TEX.wallPink }));
     pinkScr.rotation.y = Math.PI;
     pinkScr.position.set(-45.975, 1.035, -5.874); add(pinkScr);
-
-    /* 我的 iPad：平放在桌上，可以拿起来玩（按 I） */
-    const ipadG = new THREE.Group();
-    ipadG.position.set(-45.95, 0.772, -6.35); ipadG.rotation.y = 0.3; add(ipadG);
-    const ipBody = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.008, 0.2), M.dark);
-    ipBody.castShadow = true; ipadG.add(ipBody);
-    const ipScr = new THREE.Mesh(new THREE.PlaneGeometry(0.256, 0.186),
-      new THREE.MeshBasicMaterial({ map: new THREE.TextureLoader().load('tex/ipad_lock.jpg') }));
-    ipScr.rotation.x = -Math.PI / 2; ipScr.position.y = 0.0045; ipadG.add(ipScr);
-    plain({
-      obj: ipadG, range: 2.4,
-      prompt: function () { return G.state.ipad > 0 ? null : '拿起 iPad'; },
-      use: function () {
-        if (G.state.ipad > 0) return;
-        detach(ipadG);
-        G.takeIPad();
-      }
-    });
 
     /* 我桌上的木碗 / 茶里王 / 书立（照片 P1-P3） */
     const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.065, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
@@ -2958,6 +2860,11 @@ window.World = (function () {
       pp.position.set(-40.7, 1.85 + (i % 2) * 0.35, -9.35 + i * 0.32); add(pp);
     }
 
+    /* 中央长桌的工位挡板（照片 P7：白色隔板） */
+    for (const dxx of [-45.15, -44.05]) {
+      box(0.03, 0.42, 0.8, dxx, 0.97, -6.05, M.frameWhite, { uv: false, cast: false });
+      box(0.03, 0.42, 0.8, dxx, 0.97, -5.15, M.frameWhite, { uv: false, cast: false });
+    }
 
     /* 灯 */
     for (const lz of [-8.6, -5.6]) for (const lx of [-45.6, -43.2]) {
@@ -3792,7 +3699,6 @@ window.World = (function () {
       api.doors = f.doors;
       api.triggers = f.triggers;
       api.patrols = f.patrols;
-      api.walkabouts = f.walkabouts || [];
       api.spawn = f.spawn;
     },
     setFloor: function (n) {
@@ -3807,7 +3713,6 @@ window.World = (function () {
       api.doors = f.doors;
       api.triggers = f.triggers;
       api.patrols = f.patrols;
-      api.walkabouts = f.walkabouts || [];
       api.spawn = f.spawn;
       return f.spawn;
     },

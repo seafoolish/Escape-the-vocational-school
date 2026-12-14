@@ -197,53 +197,6 @@
     return mk(c);
   }
 
-  /* ---------------- 超天酱风脸（学姐：大动漫眼睛 + 腮红） ---------------- */
-  function yuFace() {
-    const W = 256, H = 256, c = cv(W, H), x = cx(c);
-    x.fillStyle = '#ffe9de'; x.fillRect(0, 0, W, H);
-    function eye(ex) {
-      // 眼白
-      x.fillStyle = '#ffffff';
-      x.beginPath(); x.ellipse(ex, 132, 27, 35, 0, 0, 7); x.fill();
-      // 虹膜（紫 → 粉渐变）
-      const g = x.createLinearGradient(0, 102, 0, 162);
-      g.addColorStop(0, '#8a5ce0'); g.addColorStop(0.55, '#c86bd8'); g.addColorStop(1, '#ff8ac8');
-      x.fillStyle = g;
-      x.beginPath(); x.ellipse(ex, 134, 21, 29, 0, 0, 7); x.fill();
-      // 瞳孔
-      x.fillStyle = '#3a2450';
-      x.beginPath(); x.ellipse(ex, 136, 9, 15, 0, 0, 7); x.fill();
-      // 高光
-      x.fillStyle = '#ffffff';
-      x.beginPath(); x.arc(ex - 7, 122, 6, 0, 7); x.fill();
-      x.fillStyle = 'rgba(255,255,255,0.85)';
-      x.beginPath(); x.arc(ex + 8, 144, 3.5, 0, 7); x.fill();
-      // 上睫毛
-      x.strokeStyle = '#2a2030'; x.lineWidth = 6; x.lineCap = 'round';
-      x.beginPath(); x.ellipse(ex, 132, 27, 35, 0, Math.PI * 1.12, Math.PI * 1.88); x.stroke();
-      // 下睫毛一根
-      x.lineWidth = 3;
-      x.beginPath(); x.moveTo(ex + 22, 158); x.lineTo(ex + 27, 162); x.stroke();
-    }
-    eye(80); eye(176);
-    // 眉毛
-    x.strokeStyle = '#4a3a50'; x.lineWidth = 4; x.lineCap = 'round';
-    x.beginPath(); x.moveTo(58, 92); x.quadraticCurveTo(80, 84, 102, 92); x.stroke();
-    x.beginPath(); x.moveTo(154, 92); x.quadraticCurveTo(176, 84, 198, 92); x.stroke();
-    // 腮红
-    x.fillStyle = 'rgba(255,140,175,0.5)';
-    x.beginPath(); x.ellipse(58, 172, 16, 9, 0, 0, 7); x.fill();
-    x.beginPath(); x.ellipse(198, 172, 16, 9, 0, 0, 7); x.fill();
-    // 鼻子 + 嘴（小开口笑）
-    x.fillStyle = 'rgba(240,180,160,0.55)';
-    x.beginPath(); x.arc(128, 164, 1.6, 0, 7); x.fill();
-    x.fillStyle = '#8a4038';
-    x.beginPath(); x.ellipse(128, 188, 11, 8, 0, 0, Math.PI); x.fill();
-    x.fillStyle = '#e88a90';
-    x.beginPath(); x.ellipse(128, 192, 7, 4.5, 0, 0, Math.PI); x.fill();
-    return mk(c);
-  }
-
   /* ---------------- 手机锁屏壁纸：紫色星空 ---------------- */
   function phoneLock() {
     const W = 256, H = 512, c = cv(W, H), x = cx(c);
@@ -1442,7 +1395,6 @@
     glassWarn: glassWarn(),
     zhangScreen: zhangScreen(),
     phoneBack: phoneBack(),
-    yuFace: yuFace(),
     phoneLock: phoneLock(),
     stickman: stickman(),
     steamDog: steamDog(),

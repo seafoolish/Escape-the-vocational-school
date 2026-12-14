@@ -57,10 +57,9 @@
     fuseTaken: false, key316: false, cardUsed: false,
     hintSeen: {}, chopQuest: 0, chopTaken: false, coffeeMade: false, coffeeGiven: false, metZhang: false,
     phone: 0, knowPhonePw: false, phoneUnlocked: false,
-    ipad: 0, ipadUnlocked: false,
     dogQuest: 0, pcLogin: false,
     knowZhangPw: false, zhangPcOpen: false, coffeeHinted: false, yuMet: false,
-    zhangToilet: 'none', paper: 0, zhangClue: false,
+    ipad: 0, ipadUnlocked: false, zhangToilet: 'none', paper: 0, zhangClue: false,
     ing: { powder: 0, ice: 0, milk: 0, tea: 0 }, drink: null
   };
 
@@ -229,6 +228,7 @@
       state.coffeeGiven = true;
       state.knowZhangPw = true;
       Sfx.pickup();
+      if (world.zhangTakeCoffee) world.zhangTakeCoffee();
       say('老张接过咖啡，喝了一大口，盯着屏幕看了两秒：<br>「……行吧。我电脑密码 <em>316316</em>，别动我别的文件。」', 8600);
       addHint('zhang_pw', '老张的电脑密码 = <b>316316</b>');
       setObjective('解锁老张的电脑');
@@ -461,7 +461,6 @@
     talkZhang: talkZhang,
     makeCoffee: makeCoffee,
     takePhone: takePhone,
-    takeIPad: takeIPad,
     readZhangScreen: readZhangScreen,
     talkHelen: talkHelen,
     dogPC: dogPC,
@@ -1000,7 +999,7 @@
   }).join('');
   const BK_PAGES = [
     { d: '2025 年 10 月 29 日',
-      t: '我在训练室有了一个位置。<br>账户名是 <b>水产</b>，密码是 <b>root0000</b>。<br><br>老张把钥匙放在机柜顶上，说「整层就这一把，别弄丢」。<br>第三个工位，靠窗，显示器比教室里的亮。' },
+      t: '我在训练室有了一个位置。<br>账户名是 <b>水产</b>，密码是 <b>root0000</b>。' },
     { d: '2025 年 11 月 6 日',
       t: '还好去听了老张的课，最近上课都很轻松，不听也能学会，不愧是我。<br>最近都在画画了，感觉有点对不起在316的位置，后面还是认真一点专心搞项目吧。',
       corner: '天降刀竹马病娇偏执牛头囚禁精神折磨贵族平民强制爱' },
@@ -1650,7 +1649,6 @@
     if (k === 'r' && mode === 'playing') respawn();
     if (e.key === 'Escape') {
       if (kpOpen) { closeKeypad(); return; }
-      if (mode === 'playing' && sitting) { toggleSit(); return; }
       if (mode === 'playing') pauseGame();
       else if (mode === 'paused') resumeGame();
     }
@@ -1945,8 +1943,8 @@
     const amp = moving ? (run ? 0.055 : 0.034) : 0.008;
     player.bobY += (Math.sin(player.bob) * amp - player.bobY) * Math.min(1, dt * 14);
 
-    // 边界（世界已经扩到 x -49.4 ~ 14，别再卡在老的 ±19）
-    player.pos.x = Math.max(-49.2, Math.min(14.2, player.pos.x));
+    // 边界（世界已经扩到 x -49.4 ~ 24.4，别再卡在老的 ±19）
+    player.pos.x = Math.max(-49.2, Math.min(24.0, player.pos.x));
     player.pos.z = Math.max(-15, Math.min(15.6, player.pos.z));
 
     // 相机
@@ -2070,11 +2068,24 @@
     }
   }
 
-  /* ---------------- NPC 概率离座走动（卢缪博 / 老张 / 张赫伦） ---------------- */
+  /* 316 在 room316Group 里（整体旋转 180°+平移）：组内坐标 → 世界坐标为 (-x-26.4, -z)。
+     走动 NPC 的碰撞盒登记在世界空间，位置却在组内空间，所以 mirror 的 NPC 每帧要换算。 */
+  function wbWriteCol(w) {
+    if (!w.col) return;
+    if (w.mirror) {
+      const cx = -w.walkG.position.x - 26.4, cz = -w.walkG.position.z;
+      w.col.minX = cx - w.hw; w.col.maxX = cx + w.hw;
+      w.col.minZ = cz - w.hd; w.col.maxZ = cz + w.hd;
+    } else {
+      const cx = w.walkG.position.x + (w.dx || 0), cz = w.walkG.position.z + (w.dz || 0);
+      w.col.minX = cx - w.hw; w.col.maxX = cx + w.hw;
+      w.col.minZ = cz - w.hd; w.col.maxZ = cz + w.hd;
+    }
+  }
   function updateWalkabouts(dt) {
     const list = world.walkabouts || [];
     for (const w of list) {
-      if (w.col && w.dx === undefined) {
+      if (!w.mirror && w.col && w.dx === undefined) {
         w.dx = (w.col.minX + w.col.maxX) / 2 - w.walkG.position.x;
         w.dz = (w.col.minZ + w.col.maxZ) / 2 - w.walkG.position.z;
       }
@@ -2133,8 +2144,7 @@
             if (w.col) { w.col.minX = 1e9; w.col.maxX = -1e9; w.col.minZ = 1e9; w.col.maxZ = -1e9; }
           } else if (w.col) {
             // 张赫伦：人和碰撞盒都停在家里
-            w.col.minX = w.home.x + w.dx - w.hw; w.col.maxX = w.home.x + w.dx + w.hw;
-            w.col.minZ = w.home.z + w.dz - w.hd; w.col.maxZ = w.home.z + w.dz + w.hd;
+            wbWriteCol(w);
           }
           continue;
         }
@@ -2144,11 +2154,7 @@
       w.walkG.position.x += dx / d * step;
       w.walkG.position.z += dz / d * step;
       w.walkG.rotation.y = Math.atan2(dx, dz);
-      if (w.col) {
-        const cx = w.walkG.position.x + w.dx, cz = w.walkG.position.z + w.dz;
-        w.col.minX = cx - w.hw; w.col.maxX = cx + w.hw;
-        w.col.minZ = cz - w.hd; w.col.maxZ = cz + w.hd;
-      }
+      wbWriteCol(w);
     }
   }
 
@@ -2198,6 +2204,7 @@
         checkEnd();
       }
       updateDoors(dt);
+      if (world.tickRigs) world.tickRigs(dt);
       updateLamps(dt);
       updatePatrols(dt);
       updateWalkabouts(dt);
@@ -2231,6 +2238,7 @@
     Sfx.init();
     applyAudioSettings();
     Sfx.startAmbient();
+    Sfx.startMusic();
     ui.start.classList.add('hidden');
     ui.hud.classList.remove('gone');
     mode = 'playing';
@@ -2423,11 +2431,12 @@
     talkZhang: talkZhang,
     makeCoffee: makeCoffee,
     takeChopsticks: takeChopsticks,
+    takeIPad: takeIPad,
+    openIPad: openIPad,
     takePhone: takePhone,
     readZhangScreen: readZhangScreen,
     openPhone: openPhone,
     phInput: phInput,
-    openIPad: openIPad,
     talkHelen: talkHelen,
     dogPC: dogPC,
     openPC: openPC,

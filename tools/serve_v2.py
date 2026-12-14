@@ -8,5 +8,5 @@ class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
 if __name__ == '__main__':
     http.server.ThreadingHTTPServer(
         ('127.0.0.1', 8681),
-        functools.partial(NoCacheHandler, directory=r'D:\《逃离现代职业技术学校》\game_v2')
+        functools.partial(NoCacheHandler, directory=r'D:\《逃离现代职业技术学校》')
     ).serve_forever()

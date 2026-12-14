@@ -64,6 +64,24 @@ window.Sfx = (function () {
     return s;
   }
 
+  /* ---------------- 背景音乐：片头 CG 后循环播放 ---------------- */
+  let music = null, musicGain = null;
+  function startMusic() {
+    if (!ready || music) return;
+    music = document.getElementById('bgmAudio');
+    if (!music) return;
+    try {
+      if (ac.state === 'suspended') ac.resume();
+      const src = ac.createMediaElementSource(music);
+      musicGain = ac.createGain();
+      musicGain.gain.value = 0.0;
+      src.connect(musicGain); musicGain.connect(bgmGain);
+      const p = music.play();
+      if (p && p.catch) p.catch(function () { });
+      musicGain.gain.linearRampToValueAtTime(0.6, now() + 1.2);
+    } catch (e) { music = null; }
+  }
+
   /* ---------------- 环境音 ---------------- */
   function startAmbient() {
     if (!ready || amb) return;
@@ -95,7 +113,7 @@ window.Sfx = (function () {
   function getBgm() { return bgmGain ? bgmGain.gain.value : 0.7; }
 
   const API = {
-    init, startAmbient, setTension, setSfx, setBgm, getSfx, getBgm,
+    init, startAmbient, startMusic, setTension, setSfx, setBgm, getSfx, getBgm,
     step(run) {
       noiseBurst(0.075, 260 + Math.random() * 140, 0.9, run ? 0.13 : 0.085, 'lowpass');
       tone(70 + Math.random() * 22, 0.09, 'sine', 0.05);
