@@ -60,6 +60,7 @@
     dogQuest: 0, pcLogin: false,
     knowZhangPw: false, zhangPcOpen: false, coffeeHinted: false, yuMet: false,
     ipad: 0, ipadUnlocked: false, zhangToilet: 'none', paper: 0, zhangClue: false,
+    wechatPaperMsg: false, wechatNotified: false, ipadReady: false, ipadCutsceneDone: false,
     ing: { powder: 0, ice: 0, milk: 0, tea: 0 }, drink: null
   };
 
@@ -163,7 +164,9 @@
   function talkLu() {
     if (giveDrink('lu')) return;
     if (state.zhangToilet === 'waiting' || state.zhangToilet === 'needPaper') {
-      say('「老张？又蹲厕所去了。」卢缪博头也没抬。<br>「他肠胃不好，去的时候八成没带纸 —— 你最好去三楼男厕看看。」', 7200);
+      say('「老张？拉肚子蹲三楼男厕去了，在群里喊了半天送纸。」卢缪博头也没抬。<br>「我座位右手边有包餐巾纸，你拿去给他吧 —— 或者男厕洗手池靠门口的墙上也有卷纸。」', 8600);
+      addHint('q_paper', '<b>老张的委托</b>：卢缪博座位右手边有餐巾纸，男厕洗手池旁墙上也有卷纸');
+      setObjective('拿纸给三楼男厕 2 号隔间的老张');
       return;
     }
     if (state.chopQuest === 0) {
@@ -202,24 +205,65 @@
     setObjective('把咖啡端给老张');
   }
 
+  /* ---------------- 老张拉肚子：316 微信群求送纸 ---------------- */
+  function sendZhangPaperMsg() {
+    if (state.wechatPaperMsg) return;
+    state.wechatPaperMsg = true;
+    const grp = IP_CHATS.find(function (c) { return c.name === '316 训练队'; });
+    if (grp && !grp.msgs.some(function (m) { return m[1].indexOf('菊花') >= 0; })) {
+      grp.msgs.push(['老张', '我的菊花有重大情况，群里是否勇士愿意给我送纸']);
+    }
+    notifyWechatPaper();
+  }
+
+  function notifyWechatPaper() {
+    if (!state.wechatPaperMsg || state.wechatNotified || state.phone <= 0 || !state.phoneUnlocked) return;
+    if (state.zhangToilet === 'given' || state.zhangToilet === 'returning' || state.zhangToilet === 'done') return;
+    state.wechatNotified = true;
+    Sfx.notify();
+    addHint('wechat_paper', '微信 · 316 训练队群 · 老张：<br>「我的菊花有重大情况，群里是否勇士愿意给我送纸」');
+    if (state.paper <= 0) setObjective('去三楼男厕给老张送纸（卢缪博座位右手边 / 男厕洗手池旁墙上）');
+    say('手机在兜里震了一下。<br>316 训练队群里，老张发了一条消息：<br>「我的菊花有重大情况，群里是否勇士愿意给我送纸」', 7800);
+  }
+
+  function takePaper(kind, obj) {
+    if (state.paper > 0) { say('你手里已经有纸了。', 2200); return; }
+    state.paper = (kind === 'roll') ? 2 : 1;
+    if (obj && obj.parent) obj.parent.remove(obj);
+    Sfx.pickup();
+    say(kind === 'roll'
+      ? '你从洗手池靠门口的墙上扯了几截卷纸，塞进校服兜里。'
+      : '你从卢缪博座位右手边拿了一包餐巾纸。<br>—— 希望卢缪博不会发现。', 4200);
+    if (state.zhangToilet === 'waiting' || state.zhangToilet === 'needPaper' || state.zhangToilet === 'going') {
+      addHint('paper_have', '纸到手了：去三楼男厕 <b>2 号隔间</b>交给老张');
+      setObjective('把纸送到三楼男厕 2 号隔间给老张');
+    }
+  }
+
   function talkZhang() {
-    // 他在厕所：没带纸 → 给纸 → 手机发线索
+    // 他在厕所：没带纸 → 给纸 → 5 秒后出来 → 回 316 拿 iPad 奖赏
+    if (state.zhangToilet === 'given' || state.zhangToilet === 'returning') {
+      say('「马上马上，腿都蹲麻了……」隔间里传来冲水声。', 3200);
+      return;
+    }
     if (state.zhangToilet === 'waiting' || state.zhangToilet === 'needPaper') {
       if (state.paper > 0) {
+        const wasRoll = (state.paper === 2);
         state.paper = 0;
-        state.zhangToilet = 'done';
+        state.zhangToilet = 'given';
         state.zhangClue = true;
+        const zw = (world.walkabouts || []).find(function (w) { return w.key === 'zhang'; });
+        if (zw && zw.state === 'toiletWait') zw.t = 5.0;
         Sfx.pickup();
-        say('你把抽纸从隔间门缝递进去。<br>「……谢了。我这肠胃，老毛病了，一着凉就犯。」<br>他顿了顿，压低声音：<br>「对了，你不是想出去吗。我在你手机上发了点东西，自己看。」', 9600);
-        addHint('zhang_clue', '老张把<b>离开学校的线索</b>发到了你手机上（按 <b>T</b> 查看）');
-        setObjective('看老张发来的手机消息');
+        say('你把' + (wasRoll ? '卷纸' : '餐巾纸') + '从隔间门缝下递了进去。<br>「……谢了！够意思，回头必有重谢！」', 5200);
+        addHint('zhang_clue', '老张把<b>离开学校的线索</b>也发到了你手机上（按 <b>T</b> 查看）');
         return;
       }
       state.zhangToilet = 'needPaper';
       Sfx.ui();
-      say('隔间里传出老张有气无力的声音：<br>「是 04 吗……完了，没带纸。肠胃炎又犯了。」<br>「帮我拿包纸 —— 二楼文印室，打印机上有。」', 8800);
-      addHint('q_paper', '<b>老张的委托</b>：去二楼文印室拿一包抽纸');
-      setObjective('去二楼文印室，给老张拿包纸');
+      say('隔间里传出老张有气无力的声音：<br>「是 04 吗……完了，拉肚子没带纸，群里喊了半天也没人回。」<br>「卢缪博座位右手边有包餐巾纸，或者门口洗手池靠门口的墙上挂着卷纸，帮我拿点！」', 9600);
+      addHint('q_paper', '<b>老张的委托</b>：卢缪博座位右手边有餐巾纸，男厕洗手池旁墙上也有卷纸');
+      setObjective('拿纸给三楼男厕 2 号隔间的老张');
       return;
     }
     // 端着咖啡来：他告诉你他电脑的密码
@@ -457,6 +501,8 @@
     clue: function () { state.clues++; },
     addHint: addHint,
     takeChopsticks: takeChopsticks,
+    takePaper: takePaper,
+    startIPadCutscene: startIPadCutscene,
     talkLu: talkLu,
     talkZhang: talkZhang,
     makeCoffee: makeCoffee,
@@ -1128,6 +1174,9 @@
         '<div class="txt">手机我收走了，锁在你朱老师办公室的手机箱里。<br>期末考完，来办公室跟我谈。</div></div>' +
         '<div class="ph-msg"><div class="from">卢缪博 · 23:12</div>' +
         '<div class="txt">今晚 <em>316</em> 老样子，别迟到。<br>老张的咖啡你懂的。</div></div>' +
+        (state.wechatPaperMsg ?
+          '<div class="ph-msg"><div class="from">316 训练队（群）· 老张 · 刚刚</div>' +
+          '<div class="txt">我的菊花有重大情况，群里是否勇士愿意给我送纸</div></div>' : '') +
         (state.zhangClue ?
           '<div class="ph-msg"><div class="from">老张 · 刚刚</div>' +
           '<div class="txt">想出去？先把电通了。保险丝有三根：你们班讲台柜一根、你们班储物柜一根、一楼烹饪实训室一根。<br>通了电去四楼机房，主控台抽屉里有<em>大门的钥匙</em>。<br>别跟朱捷说是我说的。</div></div>' : '');
@@ -1146,6 +1195,7 @@
           say('解锁了。未读消息停在两条：<br>朱捷：「手机我收走了，期末考完来办公室谈。」<br>卢缪博：「今晚 <em>316</em> 老样子，别迟到。」', 9000);
           G.clue();
           addHint('phone_open', '手机已解锁：朱捷和卢缪博的消息');
+          notifyWechatPaper();
         }, 480);
       } else {
         Sfx.locked();
@@ -1350,7 +1400,10 @@
   }
 
   function openIPad() {
-    if (state.ipad <= 0) { say('你的 iPad 还在 316 的工位上。', 2800); return; }
+    if (state.ipad <= 0) {
+      say(state.ipadReady ? 'iPad 就在你 316 的电脑桌上。' : '你的 iPad 还在老张那里。', 2800);
+      return;
+    }
     ipOpen = true;
     mode = 'ipad';
     ipState = state.ipadUnlocked ? 'home' : 'lock';
@@ -2082,10 +2135,119 @@
       w.col.minZ = cz - w.hd; w.col.maxZ = cz + w.hd;
     }
   }
+  /* ---------------- iPad 归还过场动画（送纸奖赏） ---------------- */
+  let ipadCs = null;
+  const csV1 = new THREE.Vector3(), csLookTarget = new THREE.Vector3();
+  function startIPadCutscene() {
+    if (mode !== 'playing' || !state.ipadReady || state.ipad > 0 || ipadCs) return;
+    const zw = (world.walkabouts || []).find(function (w) { return w.key === 'zhang'; });
+    if (!zw) return;
+    if (sitting) sitting = false;
+    mode = 'cutscene';
+    curTarget = null;
+    updatePrompt();
+    ui.cross.style.opacity = '0';
+    ui.hud.classList.add('gone');
+    zw.state = 'cutscene';
+    zw.walkG.visible = true;
+    if (zw.idleG !== zw.walkG) zw.idleG.visible = false;
+    world.setZhangWalk(true);
+    zw.walkG.position.set(-47.25, 0, -4.95);
+    zw.walkG.rotation.y = 0;
+    ipadCs = {
+      t: 0, zw: zw, stage: 0, idx: 0,
+      camFrom: camera.position.clone(),
+      camTo: new THREE.Vector3(18.85, 6.8 + 1.58, 3.50),
+      look: new THREE.Vector3(18.95, 7.70, 4.55),
+      outPts: [{ x: -47.25, z: -3.55 }, { x: -46.02, z: -3.62 }],
+      backPts: [{ x: -47.25, z: -3.55 }, { x: -47.25, z: -4.95 }, { x: zw.home.x, z: zw.home.z }]
+    };
+    csLookTarget.copy(ipadCs.look);
+  }
+
+  function csMove(walkG, pts, idx, speed, dt) {
+    const tgt = pts[idx];
+    const dx = tgt.x - walkG.position.x, dz = tgt.z - walkG.position.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.04) return idx + 1;
+    const step = Math.min(d, speed * dt);
+    walkG.position.x += dx / d * step;
+    walkG.position.z += dz / d * step;
+    walkG.rotation.y = Math.atan2(dx, dz);
+    return idx;
+  }
+
+  function updateCutscene(dt) {
+    const cs = ipadCs;
+    if (!cs) return;
+    cs.t += dt;
+    const t = cs.t;
+    const g = cs.zw.walkG;
+    const ck = Math.min(1, t / 1.1);
+    const ce = ck * ck * (3 - 2 * ck);
+    camera.position.lerpVectors(cs.camFrom, cs.camTo, ce);
+
+    if (cs.stage === 0) {
+      cs.idx = csMove(g, cs.outPts, cs.idx, 1.05, dt);
+      g.getWorldPosition(csV1); csV1.y += 1.22;
+      csLookTarget.copy(csV1);
+      if (cs.idx >= cs.outPts.length) {
+        cs.stage = 1;
+        world.setZhangWalk(false);
+        if (world.zhangPlayTake) world.zhangPlayTake();
+        Sfx.pickup();
+        say('老张走到你身侧，把 iPad 递过来：<br>「iPad 还给你咯。上课可别再玩了，不然下次……我就只能让你妈妈来拿了。」', 6600);
+      }
+    } else if (cs.stage === 1) {
+      let dy = (Math.PI / 2) - g.rotation.y;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      g.rotation.y += dy * Math.min(1, dt * 6);
+      g.getWorldPosition(csV1); csV1.y += 1.46;
+      csLookTarget.copy(csV1);
+      if (t > 4.0 && state.ipadReady) {
+        state.ipadReady = false;
+        world.hideRewardIPad();
+      }
+      if (t >= 9.4) {
+        cs.stage = 2; cs.idx = 0;
+        world.setZhangWalk(true);
+      }
+    } else if (cs.stage === 2) {
+      cs.idx = csMove(g, cs.backPts, cs.idx, 1.15, dt);
+      if (t < 10.9) {
+        g.getWorldPosition(csV1); csV1.y += 1.25;
+        csLookTarget.copy(csV1);
+      } else {
+        csLookTarget.set(18.95, 7.62, 4.55);
+      }
+      if (cs.idx >= cs.backPts.length) {
+        g.position.set(cs.zw.home.x, 0, cs.zw.home.z);
+        g.rotation.y = cs.zw.home.ry;
+        world.setZhangWalk(false);
+        cs.zw.state = 'idle'; cs.zw.t = 45;
+        if (state.zhangToilet === 'returning') state.zhangToilet = 'done';
+        state.ipad = 1; state.ipadReady = false; state.ipadCutsceneDone = true;
+        addHint('ipad_have', 'iPad 到手：按 <b>I</b> 使用（锁屏密码在速写本上）');
+        player.yaw = Math.PI; player.pitch = -0.10;
+        camera.position.copy(cs.camTo);
+        ipadCs = null;
+        mode = 'playing';
+        ui.hud.classList.remove('gone');
+        ui.cross.style.opacity = '';
+        say('老张回自己工位去了。iPad 已经在你身上 —— 按 <em>I</em> 随时拿出来（锁屏密码在速写本上）。', 5600);
+        return;
+      }
+    }
+    cs.look.lerp(csLookTarget, 1 - Math.exp(-dt * 4.8));
+    camera.lookAt(cs.look);
+  }
+
   const doorTmpV = new THREE.Vector3();
   function updateWalkabouts(dt) {
     const list = world.walkabouts || [];
     for (const w of list) {
+      if (w.state === 'cutscene') continue;
       if (!w.mirror && w.col && w.dx === undefined) {
         w.dx = (w.col.minX + w.col.maxX) / 2 - w.walkG.position.x;
         w.dz = (w.col.minZ + w.col.maxZ) / 2 - w.walkG.position.z;
@@ -2093,9 +2255,9 @@
       if (w.state === 'idle') {
         w.t -= dt;
         if (w.t > 0) continue;
-        // 决定动不动：老张在送纸支线完成前可能去厕所
+        // 决定动不动：老张第一次起身必去三楼男厕拉肚子（触发微信群求送纸）
         let toilet = false;
-        if (w.key === 'zhang' && state.zhangToilet === 'none') toilet = Math.random() < 0.55;
+        if (w.key === 'zhang' && state.zhangToilet === 'none') toilet = true;
         if (!toilet && Math.random() > (w.key === 'zhang' ? 0.5 : 0.55)) {
           w.t = 24 + Math.random() * 36;   // 这次不动，过会儿再掷一次
           continue;
@@ -2112,13 +2274,36 @@
       }
       if (w.state === 'toiletWait') {
         w.t -= dt;
+        if (state.zhangToilet === 'given') {
+          if (w.t <= 0) {
+            if (Sfx.flush) Sfx.flush();
+            if (world.toggleDoor) {
+              w.walkG.getWorldPosition(doorTmpV);
+              for (const r of world.interacts) {
+                const dr = r.door;
+                if (!dr || !dr.stall || dr.open || dr.anim) continue;
+                dr.leaf.getWorldPosition(w._doorV || (w._doorV = new THREE.Vector3()));
+                if (w._doorV.distanceToSquared(doorTmpV) < 0.81) world.toggleDoor(dr);
+              }
+            }
+            state.zhangToilet = 'returning';
+            state.ipadReady = true;
+            if (world.showRewardIPad) world.showRewardIPad();
+            refreshFocus();
+            addHint('zhang_reward', '老张似乎有什么东西要作为奖赏给你，去 316 看看吧');
+            setObjective('老张似乎有什么东西要作为奖赏给你，去 316 看看吧');
+            say('隔间门「咔哒」一声开了，老张冲你挤了挤眼：<br>「够意思！你先回 316，我给你拿个好东西。」', 6400);
+            w.state = 'toiletBack'; w.dir = -1; w.idx = w.pts.length - 1;
+          }
+          continue;
+        }
         // 玩家走近三楼男厕门口或进入男厕时，听到老张求助
         if (!w.called && player.pos.x > 4.8 && player.pos.x < 8.4 && player.pos.z > 1.2 && player.pos.z < 6.8) {
           w.called = true;
-          say('男厕里传出冲水声，然后是老张有气无力的声音：<br>「……有人吗？行行好。」', 5600);
+          say('男厕 2 号隔间里传出老张有气无力的声音：<br>「……04？是你吗！群里喊送纸没人回，帮我拿点纸！」', 5600);
         }
-        if (state.zhangToilet === 'done' || w.t <= 0) {
-          if (state.zhangToilet !== 'done') state.zhangToilet = 'none';  // 没赶上，下次他再去
+        if (w.t <= 0) {
+          state.zhangToilet = 'none';
           w.state = 'toiletBack'; w.dir = -1; w.idx = w.pts.length - 1;
         }
         continue;
@@ -2131,6 +2316,7 @@
         if (w.state === 'toiletGo' && w.idx === w.pts.length - 1) {
           w.state = 'toiletWait'; w.t = 150;
           state.zhangToilet = 'waiting';
+          if (w.key === 'zhang') sendZhangPaperMsg();
           w.walkG.rotation.y = Math.PI;
           if (world.toggleDoor) {
             w.walkG.getWorldPosition(doorTmpV);
@@ -2147,6 +2333,7 @@
         if (w.idx >= w.pts.length) { w.idx = w.pts.length - 1; w.dir = -1; continue; }
         if (w.idx < 0) {
           // 回到家，坐下 / 站定
+          if (w.key === 'zhang' && state.zhangToilet === 'returning') state.zhangToilet = 'done';
           w.state = 'idle'; w.t = 24 + Math.random() * 36;
           w.walkG.position.set(w.home.x, 0, w.home.z);
           w.walkG.rotation.y = w.home.ry;
@@ -2236,6 +2423,11 @@
       updateShadow(dt);
       updateGrab(dt);
       updateAmbient(dt);
+    } else if (mode === 'cutscene') {
+      updateCutscene(dt);
+      updateDoors(dt);
+      if (world.tickRigs) world.tickRigs(dt);
+      updateLamps(dt);
     } else if (mode === 'menu' || mode === 'paused') {
       // 静止视角，只更新灯
       updateLamps(dt);
@@ -2465,6 +2657,9 @@
     takeChopsticks: takeChopsticks,
     takeIPad: takeIPad,
     openIPad: openIPad,
+    takePaper: takePaper,
+    startIPadCutscene: startIPadCutscene,
+    notifyWechatPaper: notifyWechatPaper,
     takePhone: takePhone,
     readZhangScreen: readZhangScreen,
     openPhone: openPhone,

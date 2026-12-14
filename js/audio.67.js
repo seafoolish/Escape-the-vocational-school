@@ -155,6 +155,11 @@ window.Sfx = (function () {
       tone(1080, 0.22, 'sine', 0.05, 1440, 0.07);
     },
     ui() { tone(520, 0.06, 'square', 0.05); },
+    notify() {
+      tone(1046.5, 0.14, 'sine', 0.11);
+      tone(1568.0, 0.30, 'sine', 0.10, null, 0.13);
+      tone(2093.0, 0.22, 'sine', 0.04, null, 0.13);
+    },
     chalk() { noiseBurst(0.18, 3200, 2.5, 0.07, 'bandpass'); noiseBurst(0.12, 2400, 2.5, 0.05, 'bandpass', 0.14); },
     flicker() {
       noiseBurst(0.05, 5200, 1.5, 0.05, 'highpass');

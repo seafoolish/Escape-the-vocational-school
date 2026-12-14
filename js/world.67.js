@@ -20,6 +20,7 @@ window.World = (function () {
 
   let scene, G, M, CUR;
   let zhangRig = null;
+  let rewardIPadG = null, rewardIPadRec = null;
   const STATE = { floors: {} };
 
   /* ---------------- 材质 ---------------- */
@@ -1043,6 +1044,28 @@ window.World = (function () {
         G.say('你挤了点红色洗手液，用冷水冲了冲手。<br>冰凉的水让你清醒了一点。', 3600);
       }
     });
+
+    // 洗手池靠门口的墙上：挂墙卷纸（3F 男厕送纸支线取纸点）
+    if (key === 'wc3a') {
+      const rollG = new THREE.Group();
+      rollG.position.set(x1 + 0.58, 1.12, Z(0.18)); add(rollG);
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 0.024), M.white);
+      plate.position.set(0, 0.03, dir * -0.035); rollG.add(plate);
+      const spindle = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.17, 10), M.metalLight);
+      spindle.rotation.z = Math.PI / 2; rollG.add(spindle);
+      const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.112, 20), M.white);
+      roll.rotation.z = Math.PI / 2; roll.castShadow = true; rollG.add(roll);
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.116, 12), M.paperOld);
+      core.rotation.z = Math.PI / 2; rollG.add(core);
+      const flap = new THREE.Mesh(new THREE.PlaneGeometry(0.106, 0.095),
+        new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.95, side: THREE.DoubleSide }));
+      flap.position.set(0, -0.065, dir * 0.048); rollG.add(flap);
+      plain({
+        obj: rollG, range: 2.2,
+        prompt: function () { return G.state.paper > 0 ? null : '扯点卷纸（洗手池旁靠门口的墙）'; },
+        use: function () { G.takePaper('roll', rollG); }
+      });
+    }
 
     /* ============ 2. 蹲坑隔间（东墙、靠楼梯一侧） ============ */
     const stallD = 1.02, sx = x2 - stallD;
@@ -2175,20 +2198,10 @@ window.World = (function () {
     shell(-37.4, -33.4, RZ1, RZ2, 's', M.floorBeige);
     banzhurenOffice(-37.4, -33.4);
     shell(-41.6, -37.6, RZ1, RZ2, 's', M.floorBeige);
-    /* 文印室：打印机 + 一包抽纸（老张厕所支线的纸） */
+    /* 文印室：打印机 */
     box(1.1, 0.75, 0.7, -39.6, 0.375, RZ1 + 0.7, M.white, { unit: 0.7, collide: true });
     box(0.9, 0.16, 0.5, -39.6, 0.83, RZ1 + 0.7, M.dark, { uv: false, cast: false });
-    const tissue = box(0.22, 0.12, 0.12, -39.25, 0.97, RZ1 + 0.72, M.cream, { unit: 0.4 });
-    item(tissue, {
-      prompt: function () { return G.state.paper > 0 ? null : '拿一包抽纸'; },
-      range: 2.4,
-      use: function () {
-        if (G.state.paper > 0) return;
-        detach(tissue);
-        G.pickup('paper');
-        G.say('从打印机上拿了一包抽纸。', 3200);
-      }
-    });
+    box(0.22, 0.12, 0.12, -39.25, 0.97, RZ1 + 0.72, M.cream, { unit: 0.4 });
     shell(-48.4, -41.8, RZ1, RZ2, 's', M.floorBeige);
 
     /* ---- 南侧：西楼梯移到这里（原两间教师办公室的位置），办公室往东挪 ---- */
@@ -2927,24 +2940,44 @@ window.World = (function () {
     zhangStation(-44.2, -5.95, Math.PI);                    // 老张：带鱼屏三屏 + 白色人体工学椅（窗排）
     workstation(-45.9, -5.25, 0, { noChair: true });        // 空位（走廊排远端）
     const myStation = workstation(-44.8, -5.25, 0, { noChair: true });   // 我的工位（水产，走廊排中）
-    /* 我的 iPad：平放在桌上，可以拿起来玩（按 I） */
+    /* 我的 iPad：送纸支线完成后老张还回来，出现在桌上（按 E 触发归还动画，之后按 I 使用） */
     const ipadG = new THREE.Group();
-    ipadG.position.set(-44.9, 0.775, -5.4); ipadG.rotation.y = 0.3; add(ipadG);
+    ipadG.position.set(-44.9, 0.775, -5.4); ipadG.rotation.y = 0.3; ipadG.visible = false; add(ipadG);
     const ipBody = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.008, 0.2), M.dark);
     ipBody.castShadow = true; ipadG.add(ipBody);
     const ipScr = new THREE.Mesh(new THREE.PlaneGeometry(0.256, 0.186),
       new THREE.MeshBasicMaterial({ map: new THREE.TextureLoader().load('tex/ipad_lock.jpg') }));
     ipScr.rotation.x = -Math.PI / 2; ipScr.position.y = 0.0045; ipadG.add(ipScr);
-    plain({
-      obj: ipadG, range: 2.4,
+    const ipadRec = item(ipadG, {
+      range: 2.4, hidden: true,
       prompt: function () { return G.state.ipad > 0 ? null : '拿起 iPad'; },
       use: function () {
-        if (G.state.ipad > 0) return;
-        detach(ipadG);
-        G.takeIPad();
+        if (G.state.ipad > 0 || !G.state.ipadReady) return;
+        G.startIPadCutscene();
       }
     });
+    rewardIPadG = ipadG; rewardIPadRec = ipadRec;
     workstation(-43.6, -5.25, 0, { noChair: true });        // 卢缪博（挨着张赫伦那头）
+    /* 卢缪博座位右手边的餐巾纸（面朝北排显示器时右手侧，送纸支线取纸点） */
+    const luTissue = new THREE.Group();
+    luTissue.position.set(-43.05, 0.76, -4.94); luTissue.rotation.y = -0.22; add(luTissue);
+    const packMat = new THREE.MeshStandardMaterial({ color: 0xbfe0ea, roughness: 0.55 });
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.062, 0.105), packMat);
+    pack.position.y = 0.031; pack.castShadow = true; luTissue.add(pack);
+    const packTop = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.008, 0.045), M.white);
+    packTop.position.y = 0.064; luTissue.add(packTop);
+    const slit = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.004, 0.012), M.dark);
+    slit.position.y = 0.069; luTissue.add(slit);
+    for (const s of [-1, 1]) {
+      const sheet = new THREE.Mesh(new THREE.PlaneGeometry(0.062, 0.05),
+        new THREE.MeshStandardMaterial({ color: 0xf7f7f3, roughness: 0.95, side: THREE.DoubleSide }));
+      sheet.position.set(s * 0.012, 0.09, 0); sheet.rotation.set(-0.15, 0.2, s * 0.35); luTissue.add(sheet);
+    }
+    plain({
+      obj: luTissue, range: 2.2,
+      prompt: function () { return G.state.paper > 0 ? null : '拿卢缪博座位右手边的餐巾纸'; },
+      use: function () { G.takePaper('pack', luTissue); }
+    });
     teacherDesk(-46.75, -5.6, -Math.PI / 2);                // 虞佳慧学姐的西短边专座（原位）
     yuStation(-46.75, -5.6, -Math.PI / 2);
     workstation(-42.75, -5.6, Math.PI / 2, { noChair: true }); // 张赫伦：东短边，隔着长桌与学姐正对
@@ -3049,8 +3082,10 @@ window.World = (function () {
     CUR.group = deskG;
     /* 卢缪博：平时坐在北排中间工位打游戏，概率起身走动 */
     CUR.walkabouts = CUR.walkabouts || [];
-    const luNpc = npcLuSit(-43.6, -4.45, Math.PI);
-    const luWalk = npcLu(-43.6, -4.45, Math.PI); luWalk.visible = false;
+    CUR.group = room316Group;
+    const luNpc = npcLuSit(-43.6 + TDX, -4.45 + TDZ, Math.PI);
+    const luWalk = npcLu(-43.6 + TDX, -4.45 + TDZ, Math.PI); luWalk.visible = false;
+    CUR.group = deskG;
     const luCol = { minX: -43.86, maxX: -43.34, minZ: -4.65, maxZ: -4.25 };
     CUR.colliders.push(luCol);
     const luWb = { key: 'lu', idleG: luNpc, walkG: luWalk, col: luCol, mirror: true,
@@ -3074,7 +3109,7 @@ window.World = (function () {
     /* 老张：AI 照片模型 + 骨骼动画 —— 平时坐在白色人体工学椅上，递咖啡时伸手接 */
     zhangRig = { mixer: null, take: null, hand: null, took: false, mug: null };
     const zhangNpc = new THREE.Group();
-    zhangNpc.position.set(-44.2, 0, -6.68); zhangNpc.rotation.y = 0; add(zhangNpc);
+    zhangNpc.position.set(-44.2 + TDX, 0, -6.68 + TDZ); zhangNpc.rotation.y = 0; room316Group.add(zhangNpc);
     // 隐形交互命中盒（蒙皮网格的射线检测不可靠，用它保证 E 交互稳定）
     const zHit = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.45, 0.62),
       new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
@@ -3116,8 +3151,9 @@ window.World = (function () {
       obj: zhangNpc, range: 2.6,
       prompt: function () {
         if (zhangWb.state !== 'idle' &&
-            (G.state.zhangToilet === 'waiting' || G.state.zhangToilet === 'needPaper')) {
-          return G.state.paper > 0 ? '把抽纸递给老张' : '老张 · 厕所里';
+            (G.state.zhangToilet === 'waiting' || G.state.zhangToilet === 'needPaper' || G.state.zhangToilet === 'given')) {
+          if (G.state.zhangToilet === 'given') return '老张 · 厕所里';
+          return G.state.paper > 0 ? '把纸递给老张' : '老张 · 厕所里';
         }
         return (G.state.drink === 'coffee') ? '把咖啡端给老张' : '和张老师说话';
       },
@@ -3125,7 +3161,9 @@ window.World = (function () {
     });
 
     /* 张赫伦（二维火柴人）：平时站在工位（南排东端）后面，概率来回踱步 */
-    const helenNpc = npcHelen(-41.6, -4.9, -Math.PI / 2);
+    CUR.group = room316Group;
+    const helenNpc = npcHelen(-41.6 + TDX, -4.9 + TDZ, -Math.PI / 2);
+    CUR.group = deskG;
     const hCol = { minX: -41.76, maxX: -41.44, minZ: -4.98, maxZ: -4.82 };
     CUR.colliders.push(hCol);
     CUR.walkabouts.push({ key: 'helen', idleG: helenNpc, walkG: helenNpc, col: hCol, mirror: true,
@@ -3317,7 +3355,7 @@ window.World = (function () {
     clutter(-43.95, 0.76, -6.32, 'box');
     clutter(-45.12, 0.76, -4.9, 'calc');
     clutter(-44.02, 0.76, -4.88, 'tissue');
-    clutter(-43.02, 0.76, -4.92, 'pad');
+    clutter(-43.55, 0.76, -6.30, 'pad');
     clutter(-42.98, 0.76, -6.25, 'cup');
     CUR.group = room316Group;
     for (let dci = deskColStart; dci < CUR.colliders.length; dci++) {
@@ -4216,6 +4254,11 @@ window.World = (function () {
     },
     tickRigs: function (dt) { if (zhangRig && zhangRig.mixer) zhangRig.mixer.update(dt); },
     toggleDoor: toggleDoor,
+    showRewardIPad: function () { if (rewardIPadG && rewardIPadRec) { rewardIPadG.visible = true; rewardIPadRec.hidden = false; rewardIPadRec.taken = false; } },
+    hideRewardIPad: function () { if (rewardIPadG && rewardIPadRec) { rewardIPadG.visible = false; rewardIPadRec.hidden = true; rewardIPadRec.taken = true; } },
+    zhangPlayTake: function () {
+      if (zhangRig && zhangRig.take) zhangRig.take.reset().fadeIn(0.2).play();
+    },
     setZhangWalk: function (on) {
       if (!zhangRig || !zhangRig.walk || !zhangRig.sit) return;
       if (on) {
