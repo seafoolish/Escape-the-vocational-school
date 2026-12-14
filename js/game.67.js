@@ -1595,6 +1595,10 @@
   /* ---------------- 输入 ---------------- */
   const keys = { w: false, a: false, s: false, d: false, shift: false };
   window.addEventListener('keydown', e => {
+    if (mode === 'intro') {
+      if (e.code === 'Space') { e.preventDefault(); startIntroHold(); }
+      return;
+    }
     if (mode === 'book') {
       if (e.key === 'ArrowLeft' || e.key === 'a') { e.preventDefault(); flipBook(-1); }
       if (e.key === 'ArrowRight' || e.key === 'd') { e.preventDefault(); flipBook(1); }
@@ -1652,6 +1656,7 @@
     }
   });
   window.addEventListener('keyup', e => {
+    if (e.code === 'Space') cancelIntroHold();
     const k = e.key.toLowerCase();
     if (k === 'w' || k === 'arrowup') keys.w = false;
     if (k === 's' || k === 'arrowdown') keys.s = false;
@@ -2256,7 +2261,52 @@
     }
   }
 
-  document.getElementById('btnStart').addEventListener('click', startGame);
+  /* ---------------- 片头动画：点开始后播放，长按空格 / 屏幕 3 秒跳过 ---------------- */
+  const introEl = document.getElementById('intro');
+  const introVid = document.getElementById('introVid');
+  const introBar = document.getElementById('introBar');
+  let introActive = false, introTimer = null, introRaf = 0, introT0 = 0;
+
+  function playIntro() {
+    Sfx.init();
+    introActive = true;
+    mode = 'intro';
+    introEl.classList.remove('hidden');
+    introVid.currentTime = 0;
+    introVid.onended = finishIntro;
+    introVid.onerror = function () { setTimeout(finishIntro, 400); };
+    const p = introVid.play();
+    if (p && p.catch) p.catch(function () { });
+  }
+  function finishIntro() {
+    if (!introActive) return;
+    introActive = false;
+    cancelIntroHold();
+    introVid.onended = null; introVid.onerror = null;
+    try { introVid.pause(); } catch (e) { }
+    introEl.classList.add('hidden');
+    startGame();
+  }
+  function startIntroHold() {
+    if (!introActive || introTimer) return;
+    introT0 = performance.now();
+    introTimer = setTimeout(finishIntro, 3000);
+    (function tick() {
+      if (!introTimer) return;
+      introBar.style.width = Math.min(100, (performance.now() - introT0) / 30) + '%';
+      introRaf = requestAnimationFrame(tick);
+    })();
+  }
+  function cancelIntroHold() {
+    if (introTimer) { clearTimeout(introTimer); introTimer = null; }
+    if (introRaf) { cancelAnimationFrame(introRaf); introRaf = 0; }
+    introBar.style.width = '0%';
+  }
+  introEl.addEventListener('pointerdown', function (e) { e.preventDefault(); startIntroHold(); });
+  window.addEventListener('pointerup', cancelIntroHold);
+  window.addEventListener('pointercancel', cancelIntroHold);
+
+  document.getElementById('btnStart').addEventListener('click', playIntro);
   document.getElementById('btnAgain').addEventListener('click', () => location.reload());
 
   /* ---------------- 暂停 / 设置 ---------------- */
