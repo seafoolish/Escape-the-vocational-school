@@ -224,9 +224,9 @@
   .ph-tip{margin-top:16px;font-size:11px;letter-spacing:.26em;color:#6d6a5e;}
 
   /* ---------- 片头动画（长按 3 秒跳过） ---------- */
-  #intro{position:absolute;inset:0;z-index:60;background:#000;display:flex;align-items:center;justify-content:center;}
+  #intro{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;z-index:60;background:#000;display:flex;align-items:center;justify-content:center;overflow:hidden;}
   #intro.hidden{display:none;}
-  #introVid{width:100%;height:100%;object-fit:contain;background:#000;}
+  #introVid{display:block;width:100%;height:100%;object-fit:cover;background:#000;}
   .intro-hint{position:absolute;bottom:34px;left:0;right:0;text-align:center;font-size:13px;letter-spacing:.2em;
     color:rgba(255,255,255,.65);text-shadow:0 1px 6px #000;pointer-events:none;}
   .intro-bar{position:absolute;bottom:26px;left:50%;transform:translateX(-50%);width:180px;height:3px;
@@ -419,7 +419,7 @@
     <div data-page-node-id="IeU2qkvJVn4Ohd5iyu5Dtt" class="ph-tip"><!--pnid:ytBnMP3DD4VA15kRHIRe1p-->ESC 收起手机 · 数字键也可以输密码</div>
   </div>
 
-  <audio id="bgmAudio" src="media/bell_remix.m4a" loop preload="auto"></audio>
+  <audio id="bgmAudio" src="media/bell_remix.m4a" preload="auto"></audio>
   <div class="hidden" id="intro">
     <video id="introVid" src="media/intro.mp4" playsinline preload="auto"></video>
     <div class="intro-hint" id="introHint">长按 空格 3 秒跳过 · 手机长按屏幕 3 秒跳过</div>

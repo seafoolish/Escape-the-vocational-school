@@ -72,6 +72,7 @@ window.Sfx = (function () {
     if (!music) return;
     try {
       if (ac.state === 'suspended') ac.resume();
+      music.loop = false;
       const src = ac.createMediaElementSource(music);
       musicGain = ac.createGain();
       musicGain.gain.value = 0.0;
@@ -79,6 +80,16 @@ window.Sfx = (function () {
       const p = music.play();
       if (p && p.catch) p.catch(function () { });
       musicGain.gain.linearRampToValueAtTime(0.6, now() + 1.2);
+      let faded = false;
+      music.addEventListener('timeupdate', function () {
+        if (!faded && isFinite(music.duration) && music.duration - music.currentTime <= 2.5) {
+          faded = true;
+          const t = now();
+          musicGain.gain.cancelScheduledValues(t);
+          musicGain.gain.setValueAtTime(musicGain.gain.value, t);
+          musicGain.gain.linearRampToValueAtTime(0.0001, t + Math.max(0.3, music.duration - music.currentTime));
+        }
+      });
     } catch (e) { music = null; }
   }
 
