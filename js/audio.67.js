@@ -186,6 +186,12 @@ window.Sfx = (function () {
       noiseBurst(1.4, 1500, 3.5, 0.09, 'bandpass', 0, 700);
       noiseBurst(1.1, 900, 4, 0.07, 'bandpass', 0.25, 2200);
     },
+    flush() {
+      if (!ready) return;
+      noiseBurst(1.6, 1800, 0.7, 0.14, 'bandpass', 0, 500);
+      noiseBurst(0.5, 600, 1.2, 0.08, 'lowpass', 0.1);
+      tone(180, 0.6, 'sine', 0.03, 90, 0.2);
+    },
     creak() {
       noiseBurst(1.1, 420, 4, 0.05, 'bandpass', 0, 700);
     },

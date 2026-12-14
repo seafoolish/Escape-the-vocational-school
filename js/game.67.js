@@ -2082,6 +2082,7 @@
       w.col.minZ = cz - w.hd; w.col.maxZ = cz + w.hd;
     }
   }
+  const doorTmpV = new THREE.Vector3();
   function updateWalkabouts(dt) {
     const list = world.walkabouts || [];
     for (const w of list) {
@@ -2111,8 +2112,8 @@
       }
       if (w.state === 'toiletWait') {
         w.t -= dt;
-        // 玩家走近三楼男厕时，听到老张求助
-        if (!w.called && player.pos.x > 3.5 && player.pos.x < 9.5 && player.pos.z < 0.6) {
+        // 玩家走近三楼男厕门口或进入男厕时，听到老张求助
+        if (!w.called && player.pos.x > 4.8 && player.pos.x < 8.4 && player.pos.z > 1.2 && player.pos.z < 6.8) {
           w.called = true;
           say('男厕里传出冲水声，然后是老张有气无力的声音：<br>「……有人吗？行行好。」', 5600);
         }
@@ -2131,6 +2132,15 @@
           w.state = 'toiletWait'; w.t = 150;
           state.zhangToilet = 'waiting';
           w.walkG.rotation.y = Math.PI;
+          if (world.toggleDoor) {
+            w.walkG.getWorldPosition(doorTmpV);
+            for (const r of world.interacts) {
+              const dr = r.door;
+              if (!dr || !dr.stall || !dr.open || dr.anim) continue;
+              dr.leaf.getWorldPosition(w._doorV || (w._doorV = new THREE.Vector3()));
+              if (w._doorV.distanceToSquared(doorTmpV) < 0.64) world.toggleDoor(dr);
+            }
+          }
           continue;
         }
         w.idx += w.dir;
@@ -2151,6 +2161,19 @@
           continue;
         }
         continue;
+      }
+      // NPC 走近关闭的门（含隔间门）时自动推开
+      if (world.toggleDoor) {
+        if (!w._wp) w._wp = new THREE.Vector3();
+        w.walkG.getWorldPosition(w._wp);
+        for (const r of world.interacts) {
+          const dr = r.door;
+          if (!dr || dr.open || dr.locked || dr.anim) continue;
+          dr.leaf.getWorldPosition(doorTmpV);
+          if (Math.abs(doorTmpV.y - w._wp.y) > 1.8) continue;
+          const ddx = doorTmpV.x - w._wp.x, ddz = doorTmpV.z - w._wp.z;
+          if (ddx * ddx + ddz * ddz < 1.0) world.toggleDoor(dr);
+        }
       }
       const step = Math.min(d, w.speed * dt);
       w.walkG.position.x += dx / d * step;

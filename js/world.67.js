@@ -878,119 +878,401 @@ window.World = (function () {
     putPlate(x1 + 0.7);      // 后门正上方
   }
 
-  /* ---------------- 一间厕所：进门正对镜子洗手台，左手 6 个隔间（隔间门可开） ---------------- */
+  /* ---------------- 一间厕所（按 316 楼男厕实景 1:1：东侧蹲坑隔间 / 西侧长条不锈钢小便池 / 进门洗手台） ---------------- */
   function toiletRoom(x1, x2, zDoor, zBack, label, key) {
     const dir = zBack > zDoor ? 1 : -1;
-    const zA = Math.min(zDoor, zBack), zB = Math.max(zDoor, zBack);
+    const depth = Math.abs(zBack - zDoor);
+    const Z = function (d) { return zDoor + dir * d; };
+    const isMale = (key === 'wc0' || key === 'wc3a');
     const cx0 = (x1 + x2) / 2;
 
-    // 暗红地砖（比楼板高 1cm，避免闪面）
-    slab(x1 + 0.02, zA + 0.02, x2 - 0.02, zB - 0.02, M.tileRed, 0.012);
+    const granite = new THREE.MeshStandardMaterial({ color: 0x1c1e20, roughness: 0.26, metalness: 0.1 });
+    const lam = new THREE.MeshStandardMaterial({ color: 0xbfae8f, roughness: 0.68 });
+    const railAlu = new THREE.MeshStandardMaterial({ color: 0xd4d9dc, roughness: 0.35, metalness: 0.45 });
+    const frost = new THREE.MeshStandardMaterial({ color: 0x9ec2d6, roughness: 0.55, emissive: 0x2c4454, emissiveIntensity: 0.55, side: THREE.DoubleSide });
+    const redKnob = new THREE.MeshStandardMaterial({ color: 0xb82820, roughness: 0.42 });
+    const pvc = new THREE.MeshStandardMaterial({ color: 0xe4e6e2, roughness: 0.45 });
+    const ragBlue = new THREE.MeshStandardMaterial({ color: 0x2c4a68, roughness: 0.9, side: THREE.DoubleSide });
 
-    /* ---- 隔间带：贴 x1 那面墙，门朝走道 ---- */
-    const sw = 1.22;                                   // 隔间进深（x）
-    const sx2 = x1 + sw;                               // 隔间前脸
-    const stallD = 0.95;                               // 每间宽（z）
-    const nStall = 6;
-    const z0 = zDoor + dir * 1.6;                      // 让开进门那扇门
-    const midX = x1 + sw / 2;
-
-    // 隔板（0..6 共 7 块）
-    for (let i = 0; i <= nStall; i++) {
-      const z = z0 + dir * i * stallD;
-      box(sw, 1.95, 0.05, midX, 0.98, z, M.partition, { uv: false, collide: true });
-      // 隔板顶上的不锈钢压条
-      box(sw, 0.03, 0.06, midX, 1.96, z, M.metalLight, { uv: false, cast: false });
+    function cyl(rt, rb, h, mat, x, y, z, seg) {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg || 12), mat);
+      m.position.set(x, y, z); m.castShadow = true; add(m); return m;
+    }
+    function cylX(r, len, mat, x, y, z) {
+      const m = cyl(r, r, len, mat, x, y, z, 10); m.rotation.z = Math.PI / 2; return m;
+    }
+    function cylZ(r, len, mat, x, y, z) {
+      const m = cyl(r, r, len, mat, x, y, z, 10); m.rotation.x = Math.PI / 2; return m;
+    }
+    function texPlane(w, h, mat, x, y, z, ry) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+      m.position.set(x, y, z); if (ry) m.rotation.y = ry; add(m); return m;
+    }
+    function posterTex(title, sub, bg, fg, accent) {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 320;
+      const x2d = c.getContext('2d');
+      x2d.fillStyle = bg; x2d.fillRect(0, 0, 256, 320);
+      x2d.fillStyle = accent; x2d.fillRect(0, 0, 256, 64);
+      x2d.fillStyle = fg; x2d.textAlign = 'center';
+      x2d.font = 'bold 32px "Microsoft YaHei", sans-serif'; x2d.fillText(title, 128, 44);
+      x2d.font = '18px "Microsoft YaHei", sans-serif';
+      const lines = sub.split('\n');
+      for (let i = 0; i < lines.length; i++) x2d.fillText(lines[i], 128, 108 + i * 34);
+      x2d.strokeStyle = accent; x2d.lineWidth = 3; x2d.strokeRect(6, 6, 244, 308);
+      const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+      return new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide });
+    }
+    function noSmokingTex() {
+      const c = document.createElement('canvas'); c.width = 320; c.height = 220;
+      const g = c.getContext('2d');
+      g.fillStyle = '#f4f4f2'; g.fillRect(0, 0, 320, 220);
+      g.strokeStyle = '#c02020'; g.lineWidth = 12;
+      g.beginPath(); g.arc(76, 104, 52, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = '#222';
+      g.fillRect(44, 100, 62, 12); g.fillRect(44, 100, 10, 12);
+      g.strokeStyle = '#555'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(82, 96); g.quadraticCurveTo(92, 78, 80, 68); g.stroke();
+      g.strokeStyle = '#c02020'; g.lineWidth = 12;
+      g.beginPath(); g.moveTo(40, 140); g.lineTo(112, 68); g.stroke();
+      g.fillStyle = '#b01818'; g.textAlign = 'left';
+      g.font = 'bold 32px "Microsoft YaHei", sans-serif'; g.fillText('禁止吸烟', 144, 66);
+      g.font = 'bold 19px Arial, sans-serif'; g.fillText('NO SMOKING', 144, 96);
+      g.fillStyle = '#333'; g.font = '14px "Microsoft YaHei", sans-serif';
+      g.fillText('违者罚款 · 投诉电话 12345', 144, 134);
+      g.fillText('吸烟热线 12320', 144, 158);
+      const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+      return new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide });
     }
 
+    // 米黄色墙面瓷砖（照片同款通铺瓷砖）
+    const wallTileMat = (function () {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+      const g = c.getContext('2d');
+      g.fillStyle = '#c8bfa9'; g.fillRect(0, 0, 256, 256);
+      for (let r = 0; r < 4; r++) {
+        for (let col = -1; col < 3; col++) {
+          const ox = col * 128 + (r % 2 ? 64 : 0);
+          const shade = 214 + ((r * 7 + col * 13) % 9) - 4;
+          g.fillStyle = 'rgb(' + shade + ',' + (shade - 5) + ',' + (shade - 20) + ')';
+          g.fillRect(ox + 2, r * 64 + 2, 124, 60);
+          g.fillStyle = 'rgba(255,255,255,0.18)';
+          g.fillRect(ox + 4, r * 64 + 4, 120, 3);
+        }
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.encoding = THREE.sRGBEncoding;
+      return new THREE.MeshStandardMaterial({ map: t, roughness: 0.32, metalness: 0.02, side: THREE.DoubleSide });
+    })();
+    function tileWall(w, h, x, y, z, ry, repX, repY) {
+      const m = wallTileMat.clone();
+      m.map = wallTileMat.map.clone();
+      m.map.repeat.set(repX || Math.max(1, w / 1.2), repY || Math.max(1, h / 1.2));
+      m.map.needsUpdate = true;
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
+      mesh.position.set(x, y, z); if (ry) mesh.rotation.y = ry;
+      mesh.receiveShadow = true; add(mesh); return mesh;
+    }
+    tileWall(depth - 0.1, 2.86, x1 + 0.13, 1.44, (zDoor + zBack) / 2, Math.PI / 2, depth / 1.2, 2.3);
+    tileWall(depth - 0.1, 2.86, x2 - 0.13, 1.44, (zDoor + zBack) / 2, -Math.PI / 2, depth / 1.2, 2.3);
+    tileWall(x2 - x1 - 0.1, 2.86, cx0, 1.44, zBack - dir * 0.13, dir > 0 ? Math.PI : 0, 2.6, 2.3);
+    const dzA = 6.6 - x1 - 0.55, dzB = x2 - (6.6 + 0.55);
+    const doorRy = dir > 0 ? 0 : Math.PI;
+    tileWall(dzA, 2.86, x1 + dzA / 2, 1.44, zDoor + dir * 0.13, doorRy, dzA / 1.2, 2.3);
+    tileWall(dzB, 2.86, x2 - dzB / 2, 1.44, zDoor + dir * 0.13, doorRy, dzB / 1.2, 2.3);
+    tileWall(1.1, 0.65, 6.6, 2.575, zDoor + dir * 0.13, doorRy, 1, 0.5);
+    // 暗红棕色地砖（比楼板高 1cm，避免闪面）
+    slab(x1 + 0.02, Math.min(zDoor, zBack) + 0.02, x2 - 0.02, Math.max(zDoor, zBack) - 0.02, M.tileRed, 0.012);
+
+    /* ============ 1. 进门洗手台（西墙近走廊门口：黑大理石 + 椭圆台下盆 + 镜柜 + 小厨宝） ============ */
+    const vz = Z(0.88);
+    box(0.56, 0.045, 1.25, x1 + 0.30, 0.845, vz, granite, { unit: 0.5, collide: true });
+    box(0.035, 0.10, 1.25, x1 + 0.035, 0.915, vz, granite, { uv: false, cast: false });
+    // 白色椭圆台下盆
+    const basinRim = cyl(0.20, 0.18, 0.022, M.porcelain, x1 + 0.31, 0.865, vz, 28);
+    basinRim.scale.z = 1.42;
+    const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.18, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: 0xf6f6f4, roughness: 0.2, side: THREE.BackSide }));
+    bowl.scale.set(1, 0.55, 1.42); bowl.position.set(x1 + 0.31, 0.865, vz); add(bowl);
+    const drain = cyl(0.022, 0.022, 0.004, M.metalLight, x1 + 0.31, 0.845, vz, 12);
+    // 单把镀铬龙头
+    cyl(0.024, 0.028, 0.025, M.metalLight, x1 + 0.12, 0.88, vz);
+    cyl(0.015, 0.015, 0.19, M.metalLight, x1 + 0.12, 0.975, vz);
+    cylX(0.013, 0.18, M.metalLight, x1 + 0.20, 1.06, vz);
+    cyl(0.011, 0.011, 0.03, M.metalLight, x1 + 0.285, 1.045, vz);
+    const lever = box(0.09, 0.012, 0.024, x1 + 0.12, 1.08, vz, M.metalLight, { uv: false });
+    lever.rotation.z = -0.25;
+    // 大镜子（挂西墙，朝东）
+    const mirMat = M.mirror.clone(); mirMat.side = THREE.DoubleSide;
+    box(0.025, 0.86, 1.20, x1 + 0.125, 1.58, vz, M.dark, { uv: false, cast: false });
+    texPlane(1.15, 0.81, mirMat, x1 + 0.142, 1.58, vz, Math.PI / 2);
+    // 台面：红色洗手液 + 小瓶 + 蓝抹布
+    cyl(0.035, 0.035, 0.13, redKnob, x1 + 0.43, 0.935, Z(0.40));
+    cyl(0.010, 0.010, 0.03, M.black, x1 + 0.43, 1.015, Z(0.40));
+    cylX(0.008, 0.05, M.black, x1 + 0.455, 1.025, Z(0.40));
+    cyl(0.030, 0.030, 0.10, pvc, x1 + 0.45, 0.92, Z(0.54));
+    const cloth = box(0.20, 0.012, 0.13, x1 + 0.37, 0.875, Z(0.27), new THREE.MeshStandardMaterial({ color: 0x1b30b8, roughness: 0.9 }), { uv: false });
+    cloth.rotation.y = 0.18;
+    // maxesine 擦手纸盒 + 顶上纸巾包
+    box(0.13, 0.32, 0.28, x1 + 0.145, 1.56, Z(0.28), M.white, { uv: false });
+    box(0.008, 0.11, 0.02, x1 + 0.214, 1.53, Z(0.28), M.dark, { uv: false, cast: false });
+    box(0.10, 0.04, 0.30, x1 + 0.145, 1.74, Z(0.28), new THREE.MeshStandardMaterial({ color: 0xd6ebe1, roughness: 0.8 }), { uv: false });
+    // 台下：黑色垃圾桶（黑袋+废纸团）+ A.O.史密斯小厨宝 + 下水管 + 插座
+    const binM = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.135, 0.40, 14, 1, true),
+      new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.7, side: THREE.DoubleSide }));
+    binM.position.set(x1 + 0.28, 0.21, Z(0.32)); add(binM);
+    const bagRim = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.022, 6, 14),
+      new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.4 }));
+    bagRim.rotation.x = Math.PI / 2; bagRim.position.set(x1 + 0.28, 0.405, Z(0.32)); add(bagRim);
+    for (let k = 0; k < 3; k++) {
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.042, 6, 5), k === 1 ? M.paperOld : M.white);
+      ball.position.set(x1 + 0.24 + k * 0.04, 0.39 + (k % 2) * 0.02, Z(0.30 + k * 0.03)); add(ball);
+    }
+    box(0.22, 0.30, 0.30, x1 + 0.25, 0.16, Z(1.18), M.cream, { unit: 0.4 });
+    box(0.012, 0.24, 0.22, x1 + 0.365, 0.16, Z(1.18), new THREE.MeshStandardMaterial({ color: 0x2a4d9b, roughness: 0.5 }), { uv: false, cast: false });
+    cylX(0.035, 0.015, M.white, x1 + 0.375, 0.13, Z(1.18));
+    box(0.18, 0.015, 0.14, x1 + 0.25, 0.318, Z(1.15), new THREE.MeshStandardMaterial({ color: 0x2e5c3a, roughness: 0.9 }), { uv: false });
+    cyl(0.020, 0.020, 0.34, pvc, x1 + 0.16, 0.50, Z(1.05));
+    box(0.025, 0.08, 0.08, x1 + 0.018, 0.42, Z(1.42), M.white, { uv: false, cast: false });
+
+    plain({
+      obj: bowl, range: 2.0,
+      prompt: function () { return '洗手'; },
+      use: function () {
+        if (Sfx.flush) Sfx.flush();
+        G.say('你挤了点红色洗手液，用冷水冲了冲手。<br>冰凉的水让你清醒了一点。', 3600);
+      }
+    });
+
+    /* ============ 2. 蹲坑隔间（东墙、靠楼梯一侧） ============ */
+    const stallD = 1.02, sx = x2 - stallD;
+    const sw = 1.25, z0d = 2.05;
+    const nStall = Math.max(3, Math.floor((depth - 3.2) / sw));
+    const stallMid = sx + stallD / 2;
+
+    for (let i = 0; i <= nStall; i++) {
+      const zp = Z(z0d + i * sw);
+      box(stallD, 1.82, 0.045, stallMid, 1.06, zp, lam, { uv: false, collide: true });
+      box(stallD + 0.02, 0.03, 0.06, stallMid, 1.985, zp, M.metalLight, { uv: false, cast: false });
+      cyl(0.026, 0.032, 0.15, M.metalLight, sx + 0.02, 0.075, zp, 10);
+      cyl(0.046, 0.046, 0.012, M.metalLight, sx + 0.02, 0.018, zp, 10);
+    }
+    // 顶部贯通不锈钢横杆
+    box(0.08, 0.055, nStall * sw + 0.08, sx - 0.01, 2.06, Z(z0d + nStall * sw / 2), railAlu, { uv: false, cast: false });
+
+    const stallDoors = [];
     for (let i = 0; i < nStall; i++) {
-      const zP = z0 + dir * i * stallD;                // 这一间靠门那侧的隔板
-      const zc = zP + dir * stallD / 2;
+      const zH = Z(z0d + i * sw + 0.25);
+      const zc = Z(z0d + (i + 0.5) * sw);
 
-      /* 隔间门：铰链在 zP 那侧，向隔间里开 */
+      // 隔间门（向隔间内推开）
       const pivot = new THREE.Group();
-      pivot.position.set(sx2 - 0.03, 0, zP + dir * 0.075);
-      add(pivot);
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.035, 1.84, 0.78), M.partition);
-      panel.position.set(0, 0.95, dir * 0.39);
-      panel.castShadow = true;
-      pivot.add(panel);
-      // 门锁 / 把手
-      const hd = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.09, 8), M.metalLight);
-      hd.rotation.x = Math.PI / 2;
-      hd.position.set(0.045, 1.02, dir * 0.60);
-      pivot.add(hd);
-      // 门板上的小铭牌（隔间号）
-      const no = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 0.07),
-        new THREE.MeshBasicMaterial({ map: TEX.numPlate(String(i + 1)) }));
-      no.position.set(0.025, 1.55, dir * 0.39);
-      no.rotation.y = Math.PI / 2;
-      pivot.add(no);
+      pivot.position.set(sx + 0.01, 0, zH); add(pivot);
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.032, 1.78, 0.74), lam);
+      panel.position.set(0, 1.05, dir * 0.37);
+      panel.castShadow = true; pivot.add(panel);
+      for (const hy of [0.55, 1.55]) {
+        const hg = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.07, 8), M.metalLight);
+        hg.position.set(0, hy, 0); pivot.add(hg);
+      }
+      // 外侧插销 + 内侧旋钮/拉手 + 内侧挂钩
+      const bolt = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.05, 0.10), M.metalLight);
+      bolt.position.set(-0.025, 1.05, dir * 0.60); pivot.add(bolt);
+      const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.05, 8), M.metalLight);
+      knob.rotation.z = Math.PI / 2; knob.position.set(0.035, 1.02, dir * 0.62); pivot.add(knob);
+      const hook = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.02), M.metalLight);
+      hook.position.set(0.03, 1.66, dir * 0.52); pivot.add(hook);
+      const no = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 0.08),
+        new THREE.MeshBasicMaterial({ map: TEX.numPlate(String(i + 1)), side: THREE.DoubleSide }));
+      no.position.set(-0.02, 1.58, dir * 0.37); no.rotation.y = -Math.PI / 2; pivot.add(no);
 
-      const zc0 = Math.min(zP + dir * 0.075, zP + dir * 0.855);
+      const za = zH, zb = zH + dir * 0.74;
       const col = {
-        minX: sx2 - 0.07, maxX: sx2 + 0.02,
-        minZ: zc0, maxZ: zc0 + 0.78, off: false
+        minX: sx - 0.04, maxX: sx + 0.05,
+        minZ: Math.min(za, zb), maxZ: Math.max(za, zb) + 0.02, off: false
       };
       CUR.colliders.push(col);
       const d = {
         leaf: pivot, col, open: false, locked: false,
-        baseRy: 0, swing: -dir * 1.25, label: label + ' 隔间 ' + (i + 1)
+        baseRy: 0, swing: dir * 1.32, label: label + ' ' + (i + 1) + ' 号隔间', stall: true
       };
       CUR.doors.push(d);
+      stallDoors.push(d);
       CUR.interacts.push({
-        obj: panel, range: 2.0, door: d,
-        prompt: function () { return (d.open ? '关上 · ' : '打开 · ') + d.label; },
+        obj: panel, range: 2.1, door: d,
+        prompt: function () { return (d.open ? '关上 · ' : '推开 · ') + d.label; },
         use: function () { toggleDoor(d); }
       });
 
-      /* 蹲便器 */
-      box(0.46, 0.15, 0.62, midX + 0.06, 0.085, zc, M.porcelain, { unit: 0.4 });
-      const hole = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.24),
-        new THREE.MeshBasicMaterial({ color: 0x0e0e0e }));
-      hole.rotation.x = -Math.PI / 2;
-      hole.position.set(midX + 0.06, 0.163, zc + dir * 0.05);
-      add(hole);
-      // 冲水管 + 阀门
-      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.62, 6), M.metalLight);
-      pipe.position.set(x1 + 0.12, 0.72, zc);
-      add(pipe);
-      box(0.06, 0.05, 0.06, x1 + 0.12, 1.02, zc, M.metalLight, { uv: false });
-      // 纸篓（隔一个放一个）
-      if (i % 2 === 0) {
-        const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.13, 0.34, 10), M.dark);
-        bin.position.set(x1 + 0.95, 0.17, zc + dir * 0.28);
-        add(bin);
+      /* 陶瓷蹲便器（带防滑纹 + 排污口） */
+      const px = x2 - 0.52;
+      box(0.60, 0.035, 0.74, px, 0.03, zc, M.porcelain, { uv: false });
+      const pan = new THREE.Mesh(new THREE.SphereGeometry(0.24, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), M.porcelain);
+      pan.scale.set(0.72, 0.24, 1.25); pan.position.set(px, 0.04, zc); add(pan);
+      const inner = new THREE.Mesh(new THREE.SphereGeometry(0.16, 18, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+        new THREE.MeshStandardMaterial({ color: 0xe8e9e6, roughness: 0.25, side: THREE.BackSide }));
+      inner.scale.set(0.72, 0.38, 1.3); inner.position.set(px, 0.095, zc); add(inner);
+      const phole = new THREE.Mesh(new THREE.CircleGeometry(0.046, 14),
+        new THREE.MeshBasicMaterial({ color: 0x101214, side: THREE.DoubleSide }));
+      phole.rotation.x = -Math.PI / 2; phole.position.set(px, 0.088, zc - dir * 0.17); add(phole);
+      for (const fx of [px - 0.22, px + 0.22]) {
+        for (let r = 0; r < 5; r++) {
+          box(0.10, 0.008, 0.024, fx, 0.085, zc - 0.16 + r * 0.08, M.porcelain, { uv: false, cast: false });
+        }
+      }
+
+      /* 明装镀铬冲水阀（竖管 + 阀体 + 手柄） */
+      const vx = x2 - 0.09, vzz = zc - dir * 0.20;
+      cylZ(0.045, 0.02, M.metalLight, vx + 0.03, 1.12, vzz);
+      cylX(0.024, 0.10, M.metalLight, vx, 1.12, vzz);
+      cyl(0.018, 0.018, 0.92, M.metalLight, vx - 0.03, 0.64, vzz);
+      cylZ(0.008, 0.14, M.metalLight, vx - 0.03, 1.12, vzz + dir * 0.08);
+
+      if (i < nStall - 1) {
+        // 普通隔间：白色镂空纸篓（套黑袋）
+        const bx = x2 - 0.82, bz = zc + dir * 0.34;
+        cyl(0.12, 0.10, 0.28, new THREE.MeshStandardMaterial({ color: 0xe6e4de, roughness: 0.8 }), bx, 0.15, bz, 14);
+        cyl(0.115, 0.10, 0.26, M.dark, bx, 0.16, bz, 14);
+      }
+
+      plain({
+        obj: pan, range: 1.9,
+        prompt: function () { return '上厕所'; },
+        use: function () {
+          if (Sfx.flush) Sfx.flush();
+          G.say('你进了 ' + (i + 1) + ' 号隔间方便了一下。<br>扳下冲水阀，哗——', 3600);
+        }
+      });
+
+      /* 最里面一间：清洁工具间（黑方桶 + 黄边蓝桶 + 扫帚簸箕 + 拖把） */
+      if (i === nStall - 1) {
+        const kx = x2 - 0.34, kz = zc - dir * 0.25;
+        const kb = box(0.34, 0.42, 0.32, kx, 0.23, kz, M.black, { uv: false, collide: true });
+        box(0.30, 0.03, 0.28, kx, 0.435, kz, M.dark, { uv: false, cast: false });
+        const tongs = cyl(0.008, 0.008, 0.55, M.woodDark, kx - 0.05, 0.65, kz, 6);
+        tongs.rotation.z = 0.18;
+        // 黄边蓝桶
+        const bucket = cyl(0.14, 0.11, 0.27, new THREE.MeshStandardMaterial({ color: 0x3a6ea8, roughness: 0.55 }), x2 - 0.22, 0.145, zc + dir * 0.40, 16);
+        const brim = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.016, 6, 16),
+          new THREE.MeshStandardMaterial({ color: 0xe8c53a, roughness: 0.5 }));
+        brim.rotation.x = Math.PI / 2; brim.position.set(x2 - 0.22, 0.28, zc + dir * 0.40); add(brim);
+        // 红色皮搋子 + 扫帚 + 簸箕
+        const plunger = cyl(0.008, 0.008, 0.55, M.woodDark, sx + 0.14, 0.35, zc + dir * 0.35, 6);
+        plunger.rotation.x = -0.2;
+        cyl(0.06, 0.02, 0.08, redKnob, sx + 0.14, 0.05, zc + dir * 0.40, 10);
+        const broom = cyl(0.012, 0.012, 1.25, M.woodDark, sx + 0.22, 0.68, zc + dir * 0.38, 6);
+        broom.rotation.x = -0.16;
+        box(0.24, 0.06, 0.06, sx + 0.22, 0.06, zc + dir * 0.48, M.blueLight, { uv: false });
+        box(0.26, 0.16, 0.03, sx + 0.42, 0.09, zc + dir * 0.42, M.blueLight, { uv: false });
       }
     }
 
-    /* ---- 洗手台 + 镜子：正对门，贴后墙 ---- */
-    const wz = zBack - dir * 0.34;
-    box(x2 - x1 - 0.5, 0.12, 0.58, cx0, 0.82, wz, M.white, { unit: 0.6, collide: true });
-    box(x2 - x1 - 0.56, 0.72, 0.5, cx0, 0.39, wz, M.partition, { uv: false });
-    const nBasin = 3;
-    for (let i = 0; i < nBasin; i++) {
-      const bx = cx0 + (i - (nBasin - 1) / 2) * 0.78;
-      box(0.44, 0.12, 0.36, bx, 0.9, wz, M.porcelain, { unit: 0.3 });
-      const f = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.2, 6), M.metalLight);
-      f.position.set(bx, 1.0, wz - dir * 0.2);
-      add(f);
+    /* ============ 3. 入口墙面：大卷纸盒 + 禁止吸烟 + 纸短情长 + 清洁记录 ============ */
+    box(0.15, 0.36, 0.34, x2 - 0.155, 1.52, Z(0.85), M.white, { uv: false });
+    box(0.02, 0.10, 0.02, x2 - 0.16, 1.30, Z(0.85), M.paperOld, { uv: false, cast: false });
+    box(0.012, 0.12, 0.02, x2 - 0.234, 1.50, Z(0.85), M.dark, { uv: false, cast: false });
+    texPlane(0.48, 0.33, noSmokingTex(), x2 - 0.135, 1.98, Z(0.85), -Math.PI / 2);
+    texPlane(0.30, 0.40, posterTex('纸短情长', '节约用纸 传递文明\n\n上海市现代职业技术学校\n团委 · 学生会', '#cfe2ee', '#1f4e6e', '#3a7ca8'),
+      x2 - 0.135, 1.48, Z(1.42), -Math.PI / 2);
+    const logTex = (function () {
+      const c = document.createElement('canvas'); c.width = 180; c.height = 260;
+      const g = c.getContext('2d');
+      g.fillStyle = '#f2f1ec'; g.fillRect(0, 0, 180, 260);
+      g.strokeStyle = '#666'; g.lineWidth = 1;
+      for (let r = 0; r <= 12; r++) { g.beginPath(); g.moveTo(10, 36 + r * 17); g.lineTo(170, 36 + r * 17); g.stroke(); }
+      for (let col = 0; col <= 4; col++) { g.beginPath(); g.moveTo(10 + col * 40, 36); g.lineTo(10 + col * 40, 240); g.stroke(); }
+      g.fillStyle = '#222'; g.textAlign = 'center'; g.font = 'bold 13px "Microsoft YaHei", sans-serif';
+      g.fillText('卫生间清洁记录', 90, 22);
+      const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+      return new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide });
+    })();
+    texPlane(0.22, 0.32, logTex, x2 - 0.135, 1.48, Z(1.76), -Math.PI / 2);
+
+    /* ============ 4. 右侧（西墙）长条不锈钢小便池 ============ */
+    if (isMale) {
+      const uLen = depth - 3.35;
+      const uMid = Z(2.05 + uLen / 2);
+      box(0.44, 0.10, uLen + 0.08, x1 + 0.22, 0.05, uMid, M.tileRed, { unit: 0.5, collide: true });
+      box(0.30, 0.045, uLen, x1 + 0.24, 0.13, uMid, M.steel, { unit: 0.6 });
+      box(0.03, 0.96, uLen, x1 + 0.085, 0.55, uMid, M.steel, { unit: 0.6 });
+      const face = box(0.035, 0.88, uLen, x1 + 0.37, 0.56, uMid, M.steel, { unit: 0.6 });
+      face.rotation.z = -0.22;
+      box(0.34, 0.04, uLen, x1 + 0.24, 1.01, uMid, M.steel, { unit: 0.6 });
+      box(0.32, 0.88, 0.03, x1 + 0.18, 0.55, Z(2.05), M.steel, { uv: false });
+      box(0.32, 0.88, 0.03, x1 + 0.18, 0.55, Z(2.05 + uLen), M.steel, { uv: false });
+      // 红色手轮冲水阀
+      const nValve = uLen > 4.8 ? 3 : 2;
+      for (let v = 0; v < nValve; v++) {
+        const vz2 = Z(2.05 + uLen * (v + 1) / (nValve + 1));
+        cyl(0.028, 0.028, 0.11, new THREE.MeshStandardMaterial({ color: 0xc8cfc4, roughness: 0.5 }), x1 + 0.08, 1.075, vz2, 10);
+        cylX(0.012, 0.11, M.metalLight, x1 + 0.15, 1.075, vz2);
+        const wheel = cyl(0.036, 0.036, 0.015, redKnob, x1 + 0.215, 1.075, vz2, 14);
+        wheel.rotation.z = Math.PI / 2;
+      }
+      // 近端白色 PVC 存水弯
+      cyl(0.022, 0.022, 0.24, pvc, x1 + 0.26, 0.22, Z(2.20), 10);
+      cylX(0.022, 0.12, pvc, x1 + 0.20, 0.12, Z(2.20));
+
+      plain({
+        obj: face, range: 2.1,
+        prompt: function () { return '使用小便池 / 冲水'; },
+        use: function () {
+          if (Sfx.flush) Sfx.flush();
+          G.say('你对着不锈钢槽解决了一下，拧开红色手轮冲了水。', 3200);
+        }
+      });
     }
-    const mir = new THREE.Mesh(new THREE.PlaneGeometry(x2 - x1 - 0.72, 0.86), M.mirror);
-    mir.position.set(cx0, 1.62, zBack - dir * 0.12);
-    if (dir > 0) mir.rotation.y = Math.PI;
-    add(mir);
-    box(x2 - x1 - 0.6, 0.05, 0.06, cx0, 1.13, zBack - dir * 0.14, M.metalLight, { uv: false });
 
-    // 拖把池 / 垃圾桶
-    box(0.4, 0.55, 0.4, x2 - 0.35, 0.28, zDoor + dir * 0.75, M.porcelain, { unit: 0.4, collide: true });
-    const bin0 = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.4, 10), M.dark);
-    bin0.position.set(x2 - 0.35, 0.2, zDoor + dir * 1.6);
-    add(bin0);
+    /* ============ 5. 尽头墙：磨砂窗 + 白色拖把池 + 抹布拖把 + 排风口 ============ */
+    const wz = zBack - dir * 0.105;
+    box(1.06, 1.32, 0.06, x1 + 0.72, 1.82, wz, M.dark, { uv: false });
+    texPlane(0.46, 1.20, frost, x1 + 0.48, 1.82, wz - dir * 0.035, 0);
+    texPlane(0.46, 1.20, frost, x1 + 0.96, 1.82, wz - dir * 0.035, 0);
+    box(0.05, 1.22, 0.03, x1 + 0.72, 1.82, wz - dir * 0.045, M.dark, { uv: false, cast: false });
+    box(1.00, 0.04, 0.03, x1 + 0.72, 1.55, wz - dir * 0.045, M.dark, { uv: false, cast: false });
+    box(0.03, 0.12, 0.03, x1 + 0.78, 1.62, wz - dir * 0.06, M.metalLight, { uv: false, cast: false });
 
-    // 灯
-    for (const lz of [zDoor + dir * 2.6, zDoor + dir * 5.6]) {
-      tube(cx0 + 0.35, 2.8, lz, { w: 1.1, on: false, flick: 0.4 });
+    // 白色陶瓷拖把池
+    const mx = x1 + 0.68, mz = zBack - dir * 0.30;
+    box(0.32, 0.32, 0.28, mx, 0.16, mz, M.porcelain, { unit: 0.4 });
+    const mopSink = box(0.50, 0.26, 0.42, mx, 0.44, mz, M.porcelain, { unit: 0.4, collide: true });
+    box(0.40, 0.02, 0.32, mx, 0.545, mz, new THREE.MeshStandardMaterial({ color: 0x4c5a5e, roughness: 0.2 }), { uv: false, cast: false });
+    cyl(0.012, 0.012, 0.16, M.metalLight, mx, 0.70, zBack - dir * 0.08);
+    cylZ(0.011, 0.10, M.metalLight, mx, 0.77, zBack - dir * 0.13);
+    plain({
+      obj: mopSink, range: 2.0,
+      prompt: function () { return '洗拖把'; },
+      use: function () { G.say('拖把池里泡着脏水，角落靠着拖把和扫帚。', 3000); }
+    });
+
+    // 挂墙蓝抹布 + 海绵拖把 + 扫帚
+    texPlane(0.16, 0.34, ragBlue, x1 + 1.28, 1.66, zBack - dir * 0.10, 0);
+    const mopH = cyl(0.013, 0.013, 1.45, M.metalLight, x1 + 1.46, 0.78, zBack - dir * 0.16, 8);
+    mopH.rotation.x = dir * 0.10;
+    cyl(0.018, 0.018, 0.12, new THREE.MeshStandardMaterial({ color: 0xd06a28, roughness: 0.6 }), x1 + 1.46, 1.40, zBack - dir * 0.22, 8);
+    box(0.34, 0.06, 0.07, x1 + 1.46, 0.05, zBack - dir * 0.09, new THREE.MeshStandardMaterial({ color: 0x9a9da0, roughness: 0.9 }), { uv: false });
+    const brH = cyl(0.012, 0.012, 1.35, M.woodDark, x1 + 1.62, 0.72, zBack - dir * 0.15, 8);
+    brH.rotation.x = dir * 0.12;
+    box(0.20, 0.10, 0.05, x1 + 1.62, 0.08, zBack - dir * 0.06, redKnob, { uv: false });
+
+    // 排风口
+    box(0.32, 0.18, 0.025, cx0 + 0.35, 2.55, wz, new THREE.MeshStandardMaterial({ color: 0xcfd2ce, roughness: 0.7 }), { uv: false, cast: false });
+    for (let sl = 0; sl < 5; sl++) {
+      box(0.26, 0.012, 0.012, cx0 + 0.35, 2.49 + sl * 0.03, wz - dir * 0.016, M.dark, { uv: false, cast: false });
+    }
+
+    /* ============ 6. 方形平板顶灯（接电后亮起） ============ */
+    const lampZ = depth > 8 ? [3.1, 6.6] : [2.6, 5.2];
+    for (const ld of lampZ) {
+      const lg = new THREE.Group(); lg.position.set(cx0 + 0.2, 2.92, Z(ld)); add(lg);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.035, 0.46), M.metalLight);
+      lg.add(frame);
+      const lm = new THREE.MeshBasicMaterial({ color: 0xf4f6f2 });
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.02, 0.40), lm);
+      pane.position.y = -0.015; lg.add(pane);
+      const pl = new THREE.PointLight(0xf2f5ee, 0, 7, 1.7);
+      pl.position.y = -0.2; lg.add(pl);
+      CUR.lamps.push({ light: pl, tubeMat: lm, tube: pane, on: false, base: 1.3, flick: 0.15, phase: Math.random() * 9 });
     }
   }
 
@@ -2825,9 +3107,9 @@ window.World = (function () {
     CUR.walkabouts.push({ key: 'zhang', idleG: zhangNpc, walkG: zhangNpc, col: zWbCol, mirror: true,
       home: { x: -44.2 + TDX, z: -6.68 + TDZ, ry: 0 },
       strollPts: [{ x: -44.2 + TDX, z: -6.68 + TDZ }, { x: -42.6 + TDX, z: -2.7 + TDZ }, { x: -45.6 + TDX, z: -2.5 + TDZ }],
-      toiletPts: [{ x: -44.2 + TDX, z: -6.68 + TDZ }, { x: -42.5 + TDX, z: -2.9 + TDZ }, { x: -41.4 + TDX, z: -1.7 },
-        { x: -41.0, z: -0.6 }, { x: -39.0, z: 0.2 }, { x: -35.0, z: 0.3 },
-        { x: -33.5, z: -0.8 }, { x: -33.0, z: -2.0 }, { x: -32.8, z: -3.0 }],
+      toiletPts: [{ x: -44.2 + TDX, z: -6.68 + TDZ }, { x: -42.5 + TDX, z: -2.9 + TDZ }, { x: -41.75 + TDX, z: -1.7 },
+        { x: -41.3, z: -0.4 }, { x: -33.0, z: -0.4 }, { x: -33.0, z: -1.8 },
+        { x: -32.9, z: -3.2 }, { x: -33.95, z: -5.3 }],
       speed: 0.72, hw: 0.28, hd: 0.22, state: 'idle', t: 34 + Math.random() * 30, idx: 0, dir: 1 });
     const zhangWb = CUR.walkabouts[CUR.walkabouts.length - 1];
     plain({
@@ -3933,6 +4215,7 @@ window.World = (function () {
       return f.spawn;
     },
     tickRigs: function (dt) { if (zhangRig && zhangRig.mixer) zhangRig.mixer.update(dt); },
+    toggleDoor: toggleDoor,
     setZhangWalk: function (on) {
       if (!zhangRig || !zhangRig.walk || !zhangRig.sit) return;
       if (on) {
