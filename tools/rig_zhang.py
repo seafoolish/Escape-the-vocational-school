@@ -1,8 +1,8 @@
 import bpy, os, math
 from mathutils import Vector
 
-ROOT = r"D:\《逃离现代职业技术学校》\game_v2"
-SRC = os.path.join(ROOT, "model", "laozhang.glb")
+ROOT = r"D:\《逃离现代职业技术学校》"
+SRC = os.path.join(ROOT, "tools", "intro_assets", "laozhang.glb")
 OUT = os.path.join(ROOT, "model", "laozhang_rigged.glb")
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -103,6 +103,7 @@ for bi, (name, h, t) in enumerate(bones_world):
 print('>> manual weights done, groups:', len(obj.vertex_groups))
 
 D = math.radians
+bpy.context.preferences.edit.keyframe_new_interpolation_type = 'LINEAR'
 
 def reset_pose():
     for pb in arm.pose.bones:
@@ -153,8 +154,32 @@ pb['LowerArm.R'].rotation_euler = (D(-74), 0, 0)
 pb['Hand.R'].rotation_euler = (D(-12), 0, 0)
 key_all('take', 44)
 
+
+# ---------- walk 循环动画（24fps，25 帧 = 1 秒一个完整步态周期） ----------
+def walk_frame(f, l_thigh, l_knee, r_thigh, r_knee, l_arm, l_fore, r_arm, r_fore, bob, sway):
+    reset_pose()
+    pb['UpperLeg.L'].rotation_euler = (D(l_thigh), 0, 0)
+    pb['LowerLeg.L'].rotation_euler = (D(l_knee), 0, 0)
+    pb['UpperLeg.R'].rotation_euler = (D(r_thigh), 0, 0)
+    pb['LowerLeg.R'].rotation_euler = (D(r_knee), 0, 0)
+    pb['UpperArm.L'].rotation_euler = (D(l_arm), 0, 0)
+    pb['LowerArm.L'].rotation_euler = (D(l_fore), 0, 0)
+    pb['UpperArm.R'].rotation_euler = (D(r_arm), 0, 0)
+    pb['LowerArm.R'].rotation_euler = (D(r_fore), 0, 0)
+    pb['Hips'].location = (0, bob, 0)
+    pb['Spine'].rotation_euler = (D(-3), 0, D(sway))
+    return key_all('walk', f)
+
+walk_frame(1,  -26, 6,  22, 28,  18, -12, -18, -22,  0.0,   -2.0)
+walk_frame(7,  -8,  30, 6,  58,  6,  -16, -6,  -20, -0.012, 0.0)
+walk_frame(13, 22, 28, -26, 6,  -18, -22, 18, -12,  0.0,    2.0)
+walk_frame(19, 6,  58, -8,  30, -6,  -20, 6,  -16, -0.012, 0.0)
+walk_frame(25, -26, 6,  22, 28,  18, -12, -18, -22,  0.0,   -2.0)
+act_walk = bpy.data.actions['walk']
+
 arm.animation_data.action = None
-for name, act in (('sit', act_sit), ('take', bpy.data.actions['take'])):
+for name, act in (('sit', act_sit), ('take', bpy.data.actions['take']), ('walk', act_walk)):
+
     tr = arm.animation_data.nla_tracks.new()
     tr.name = name
     st = tr.strips.new(name, 1, act)

@@ -2105,6 +2105,7 @@
         w.walkG.position.set(w.home.x, 0, w.home.z);
         w.walkG.rotation.y = w.home.ry;
         if (w.idleG !== w.walkG) { w.idleG.visible = false; w.walkG.visible = true; }
+        if (w.key === 'zhang' && world.setZhangWalk) world.setZhangWalk(true);
         if (toilet) state.zhangToilet = 'going';
         continue;
       }
@@ -2139,6 +2140,7 @@
           w.state = 'idle'; w.t = 24 + Math.random() * 36;
           w.walkG.position.set(w.home.x, 0, w.home.z);
           w.walkG.rotation.y = w.home.ry;
+          if (w.key === 'zhang' && world.setZhangWalk) world.setZhangWalk(false);
           if (w.idleG !== w.walkG) {
             w.idleG.visible = true; w.walkG.visible = false;
             if (w.col) { w.col.minX = 1e9; w.col.maxX = -1e9; w.col.minZ = 1e9; w.col.maxZ = -1e9; }

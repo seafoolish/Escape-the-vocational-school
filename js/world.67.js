@@ -2624,6 +2624,14 @@ window.World = (function () {
       }
     }
 
+    /* 中央工位整体向房间几何中心平移（含桌面/双屏/椅子/NPC/碰撞盒） */
+    const TDX = -0.45, TDZ = 0.85;
+    const deskG = new THREE.Group();
+    deskG.position.set(TDX, 0, TDZ);
+    room316Group.add(deskG);
+    CUR.group = deskG;
+    const deskColStart = CUR.colliders.length;
+
     /* 中央长桌：两排拼在一起，两侧各 3 个工位 */
     box(3.4, 0.06, 0.86, -44.5, 0.73, -6.05, M.woodDesk, { unit: 0.9, collide: true });
     box(3.4, 0.06, 0.86, -44.5, 0.73, -5.15, M.woodDesk, { unit: 0.9, collide: true });
@@ -2671,6 +2679,7 @@ window.World = (function () {
     memberChair(-47.48, -5.6, -Math.PI / 2);                // 学姐的主位（她坐着，西短边）
     memberChair(-47.48, -6.62, -Math.PI / 2 + 0.3);         // 学姐的第二把
     memberChair(-41.98, -5.6, Math.PI / 2);                 // 张赫伦（东短边，与学姐正对）
+    CUR.group = room316Group;
     // 卢缪博买的那把滑轮椅——被老张坐坏了，歪在西墙角落
     const brokenChair = graySwivel(-49.4, -2.2, 0.6);
     brokenChair.rotation.z = 1.25; brokenChair.position.y = 0.18;
@@ -2681,6 +2690,7 @@ window.World = (function () {
         G.say('卢缪博自己买的滑轮椅，气压杆被坐弯了，歪在墙角。<br>据说是老张某天往上一坐，「咔嚓」一声。<br>从那以后卢缪博只有一把椅子，老张的咖啡里偶尔会出现奇怪的泡沫。', 8600);
       }
     });
+    CUR.group = deskG;
     // 我可以坐在自己位置上开电脑 / 喝饮料
     plain({
       obj: myStation, range: 2.4,
@@ -2690,10 +2700,11 @@ window.World = (function () {
       },
       use: function () {
         if (G.state.drink && G.state.drink !== 'coffee') { G.drinkSelf(); return; }
-        G.toggleSit(18.4, 4.45, Math.PI);
+        G.toggleSit(18.4 - TDX, 4.45 - TDZ, Math.PI);
       }
     });
 
+    CUR.group = room316Group;
     /* 照片 P2：机柜旁还有第二台机柜 + 白色饮水机 */
     serverRack(-46.85, -9.55, 0);
     box(0.34, 1.0, 0.34, -50.15, 0.5, -2.0, M.white, { unit: 0.5, collide: true });
@@ -2753,6 +2764,7 @@ window.World = (function () {
       }
     });
 
+    CUR.group = deskG;
     /* 卢缪博：平时坐在北排中间工位打游戏，概率起身走动 */
     CUR.walkabouts = CUR.walkabouts || [];
     const luNpc = npcLuSit(-43.6, -4.45, Math.PI);
@@ -2760,8 +2772,8 @@ window.World = (function () {
     const luCol = { minX: -43.86, maxX: -43.34, minZ: -4.65, maxZ: -4.25 };
     CUR.colliders.push(luCol);
     const luWb = { key: 'lu', idleG: luNpc, walkG: luWalk, col: luCol, mirror: true,
-      home: { x: -43.6, z: -4.45, ry: Math.PI },
-      strollPts: [{ x: -43.6, z: -4.45 }, { x: -42.7, z: -2.6 }, { x: -44.9, z: -2.4 }],
+      home: { x: -43.6 + TDX, z: -4.45 + TDZ, ry: Math.PI },
+      strollPts: [{ x: -43.6 + TDX, z: -4.45 + TDZ }, { x: -42.7 + TDX, z: -2.6 + TDZ }, { x: -44.9 + TDX, z: -2.4 + TDZ }],
       toiletPts: null,
       speed: 0.55, hw: 0.26, hd: 0.2, state: 'idle', t: 20 + Math.random() * 30, idx: 0, dir: 1 };
     CUR.walkabouts.push(luWb);
@@ -2795,7 +2807,9 @@ window.World = (function () {
         const clips = gltf.animations || [];
         const sitC = THREE.AnimationClip.findByName(clips, 'sit');
         const takeC = THREE.AnimationClip.findByName(clips, 'take');
-        if (sitC) zhangRig.mixer.clipAction(sitC).play();
+        const walkC = THREE.AnimationClip.findByName(clips, 'walk');
+        if (sitC) { zhangRig.sit = zhangRig.mixer.clipAction(sitC); zhangRig.sit.play(); }
+        if (walkC) zhangRig.walk = zhangRig.mixer.clipAction(walkC);
         if (takeC) {
           zhangRig.take = zhangRig.mixer.clipAction(takeC);
           zhangRig.take.setLoop(THREE.LoopOnce);
@@ -2805,15 +2819,13 @@ window.World = (function () {
       }, undefined, function () { /* 加载失败则保留空组，交互仍在 */ });
     }
     CUR.colliders.push({ minX: -44.5, maxX: -43.9, minZ: -6.98, maxZ: -6.38 });
-    /* 老张的走姿（箱型替身）：概率起身走动，还去三楼男厕（送纸支线）。
-       碰撞盒交给 walkabouts 管：坐着时用上面固定盒，走动时由 mirror 碰撞盒跟随 */
-    const zhangWalk = npcZhang(-44.2, -6.68, 0); zhangWalk.visible = false;
+    /* 老张起身走动 / 去三楼男厕：全程使用同一个骨骼模型（sit ↔ walk），不再切方块人 */
     const zWbCol = { minX: -44.48, maxX: -43.92, minZ: -6.9, maxZ: -6.46 };
     CUR.colliders.push(zWbCol);
-    CUR.walkabouts.push({ key: 'zhang', idleG: zhangNpc, walkG: zhangWalk, col: zWbCol, mirror: true,
-      home: { x: -44.2, z: -6.68, ry: 0 },
-      strollPts: [{ x: -44.2, z: -6.68 }, { x: -42.6, z: -2.7 }, { x: -45.6, z: -2.5 }],
-      toiletPts: [{ x: -44.2, z: -6.68 }, { x: -42.5, z: -2.9 }, { x: -41.4, z: -1.7 },
+    CUR.walkabouts.push({ key: 'zhang', idleG: zhangNpc, walkG: zhangNpc, col: zWbCol, mirror: true,
+      home: { x: -44.2 + TDX, z: -6.68 + TDZ, ry: 0 },
+      strollPts: [{ x: -44.2 + TDX, z: -6.68 + TDZ }, { x: -42.6 + TDX, z: -2.7 + TDZ }, { x: -45.6 + TDX, z: -2.5 + TDZ }],
+      toiletPts: [{ x: -44.2 + TDX, z: -6.68 + TDZ }, { x: -42.5 + TDX, z: -2.9 + TDZ }, { x: -41.4 + TDX, z: -1.7 },
         { x: -41.0, z: -0.6 }, { x: -39.0, z: 0.2 }, { x: -35.0, z: 0.3 },
         { x: -33.5, z: -0.8 }, { x: -33.0, z: -2.0 }, { x: -32.8, z: -3.0 }],
       speed: 0.72, hw: 0.28, hd: 0.22, state: 'idle', t: 34 + Math.random() * 30, idx: 0, dir: 1 });
@@ -2821,16 +2833,8 @@ window.World = (function () {
     plain({
       obj: zhangNpc, range: 2.6,
       prompt: function () {
-        if (zhangWb.state !== 'idle') return null;
-        return (G.state.drink === 'coffee') ? '把咖啡端给老张' : '和张老师说话';
-      },
-      use: function () { G.talkZhang(); }
-    });
-    plain({
-      obj: zhangWalk, range: 2.6,
-      prompt: function () {
-        if (zhangWb.state === 'idle') return null;
-        if (G.state.zhangToilet === 'waiting' || G.state.zhangToilet === 'needPaper') {
+        if (zhangWb.state !== 'idle' &&
+            (G.state.zhangToilet === 'waiting' || G.state.zhangToilet === 'needPaper')) {
           return G.state.paper > 0 ? '把抽纸递给老张' : '老张 · 厕所里';
         }
         return (G.state.drink === 'coffee') ? '把咖啡端给老张' : '和张老师说话';
@@ -2843,8 +2847,8 @@ window.World = (function () {
     const hCol = { minX: -41.76, maxX: -41.44, minZ: -4.98, maxZ: -4.82 };
     CUR.colliders.push(hCol);
     CUR.walkabouts.push({ key: 'helen', idleG: helenNpc, walkG: helenNpc, col: hCol, mirror: true,
-      home: { x: -41.6, z: -4.9, ry: -Math.PI / 2 },
-      strollPts: [{ x: -41.6, z: -4.9 }, { x: -41.6, z: -6.3 }],
+      home: { x: -41.6 + TDX, z: -4.9 + TDZ, ry: -Math.PI / 2 },
+      strollPts: [{ x: -41.6 + TDX, z: -4.9 + TDZ }, { x: -41.6 + TDX, z: -6.3 + TDZ }],
       toiletPts: null,
       speed: 0.6, hw: 0.16, hd: 0.08, state: 'idle', t: 12 + Math.random() * 20, idx: 0, dir: 1 });
     plain({
@@ -2892,24 +2896,26 @@ window.World = (function () {
       use: function () { G.takeIng('powder'); }
     });
 
+    CUR.group = room316Group;
     /* 学姐工位后面：边桌 + 制冰机 + 小冰箱（饮料原料点，西墙侧） */
-    box(0.55, 0.72, 1.4, -48.0, 0.36, -4.2, M.woodDesk, { unit: 0.8, collide: true });
-    box(0.57, 0.04, 1.44, -48.0, 0.74, -4.2, M.dark, { uv: false, cast: false });
-    const iceBox = box(0.4, 0.4, 0.38, -48.0, 0.96, -4.55, M.white, { unit: 0.5 });
-    box(0.34, 0.05, 0.3, -48.0, 1.18, -4.55, M.dark, { uv: false, cast: false });
+    box(0.55, 0.72, 1.4, -48.0, 0.36, -3.7, M.woodDesk, { unit: 0.8, collide: true });
+    box(0.57, 0.04, 1.44, -48.0, 0.74, -3.7, M.dark, { uv: false, cast: false });
+    const iceBox = box(0.4, 0.4, 0.38, -48.0, 0.96, -4.05, M.white, { unit: 0.5 });
+    box(0.34, 0.05, 0.3, -48.0, 1.18, -4.05, M.dark, { uv: false, cast: false });
     plain({
       obj: iceBox, range: 2.2,
       prompt: function () { return G.icePrompt(); },
       use: function () { G.useIceMaker(); }
     });
-    const fridge = box(0.5, 0.8, 0.5, -48.0, 0.4, -3.35, M.white, { unit: 0.6, collide: true });
-    box(0.04, 0.3, 0.03, -47.73, 0.55, -3.35, M.metalLight, { uv: false, cast: false });
+    const fridge = box(0.5, 0.8, 0.5, -48.0, 0.4, -2.85, M.white, { unit: 0.6, collide: true });
+    box(0.04, 0.3, 0.03, -47.73, 0.55, -2.85, M.metalLight, { uv: false, cast: false });
     plain({
       obj: fridge, range: 2.2,
       prompt: function () { return G.fridgePrompt(); },
       use: function () { G.useFridge(); }
     });
 
+    CUR.group = deskG;
     /* 水产的工位（北排最左）：左屏登录界面（密码在速写本上），右屏品红壁纸 */
     const pcScr = new THREE.Mesh(new THREE.PlaneGeometry(0.492, 0.292),
       new THREE.MeshBasicMaterial({ map: TEX.pcLogin }));
@@ -2942,10 +2948,11 @@ window.World = (function () {
       bk.rotation.z = -0.06 * i; add(bk);
     });
 
+    CUR.group = room316Group;
     /* 杂物：纸箱、收纳箱、饮水机、垃圾桶、路由器 */
     box(0.5, 0.42, 0.5, -48.0, 0.21, -3.2, M.paperOld, { unit: 0.6, collide: true });
     box(0.44, 0.34, 0.44, -48.0, 0.58, -3.22, M.paperOld, { unit: 0.6 });
-    box(0.44, 0.34, 0.44, -47.35, 0.17, -3.75, M.paperOld, { unit: 0.6, collide: true });
+    box(0.44, 0.34, 0.44, -47.35, 0.17, -3.25, M.paperOld, { unit: 0.6, collide: true });
     box(0.56, 0.36, 0.4, -42.0, 0.18, -9.9, M.blueLight, { unit: 0.5, collide: true });
     box(0.34, 1.0, 0.34, -41.2, 0.5, -9.8, M.white, { unit: 0.5, collide: true });
     box(0.26, 0.3, 0.26, -41.2, 1.18, -9.8, M.glass, { uv: false });
@@ -3022,6 +3029,7 @@ window.World = (function () {
       }
       return g;
     }
+    CUR.group = deskG;
     // 中央长桌（两排工位之间的空当）
     clutter(-45.15, 0.76, -6.3, 'papers');
     clutter(-43.95, 0.76, -6.32, 'box');
@@ -3029,6 +3037,11 @@ window.World = (function () {
     clutter(-44.02, 0.76, -4.88, 'tissue');
     clutter(-43.02, 0.76, -4.92, 'pad');
     clutter(-42.98, 0.76, -6.25, 'cup');
+    CUR.group = room316Group;
+    for (let dci = deskColStart; dci < CUR.colliders.length; dci++) {
+      const dc = CUR.colliders[dci];
+      dc.minX += TDX; dc.maxX += TDX; dc.minZ += TDZ; dc.maxZ += TDZ;
+    }
     // 北墙窗下桌
     clutter(-46.35, 0.76, -9.62, 'cup');
     clutter(-43.85, 0.76, -9.66, 'papers');
@@ -3920,6 +3933,16 @@ window.World = (function () {
       return f.spawn;
     },
     tickRigs: function (dt) { if (zhangRig && zhangRig.mixer) zhangRig.mixer.update(dt); },
+    setZhangWalk: function (on) {
+      if (!zhangRig || !zhangRig.walk || !zhangRig.sit) return;
+      if (on) {
+        zhangRig.sit.fadeOut(0.25);
+        zhangRig.walk.reset().fadeIn(0.25).play();
+      } else {
+        zhangRig.walk.fadeOut(0.25);
+        zhangRig.sit.reset().fadeIn(0.25).play();
+      }
+    },
     zhangTakeCoffee: function () {
       const r = zhangRig;
       if (!r || !r.take || r.took) return;
