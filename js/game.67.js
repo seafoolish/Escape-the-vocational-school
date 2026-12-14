@@ -2279,7 +2279,9 @@
     Sfx.init();
     introActive = true;
     mode = 'intro';
+    introEl.classList.remove('fadeout');
     introEl.classList.remove('hidden');
+    introVid.muted = true;
     introVid.currentTime = 0;
     introVid.onended = finishIntro;
     introVid.onerror = function () { setTimeout(finishIntro, 400); };
@@ -2291,9 +2293,14 @@
     introActive = false;
     cancelIntroHold();
     introVid.onended = null; introVid.onerror = null;
-    try { introVid.pause(); } catch (e) { }
-    introEl.classList.add('hidden');
     startGame();
+    // 视频末帧已淡入到与 210 开场一致的 3D 画面，再交叉淡出到实时游戏画面
+    introEl.classList.add('fadeout');
+    setTimeout(function () {
+      try { introVid.pause(); } catch (e) { }
+      introEl.classList.add('hidden');
+      introEl.classList.remove('fadeout');
+    }, 600);
   }
   function startIntroHold() {
     if (!introActive || introTimer) return;
