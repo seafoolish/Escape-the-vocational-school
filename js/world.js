@@ -1090,15 +1090,28 @@ window.World = (function () {
     box(0.08, 0.055, nStall * sw + 0.08, sx - 0.01, 2.06, Z(z0d + nStall * sw / 2), railAlu, { uv: false, cast: false });
 
     const stallDoors = [];
+    // 隔间净宽 sw(1.25) - 隔板厚(0.045) = 1.205m；两侧加封板把门洞收窄到 0.86m，门板 0.854m 严丝合缝
+    const clearSpan = sw - 0.045;
+    const openW = 0.86;
+    const uOpenA = 0.0225 + (clearSpan - openW) / 2;   // 距隔板中心 0.195
+    const uOpenB = uOpenA + openW;                     // 1.055
+    const infillW = (clearSpan - openW) / 2;           // 0.1725
     for (let i = 0; i < nStall; i++) {
-      const zH = Z(z0d + i * sw + 0.25);
-      const zc = Z(z0d + (i + 0.5) * sw);
+      const uBase = z0d + i * sw;
+      const zc = Z(uBase + 0.625);
+      // 门两侧固定封板 + 铝封边条（带碰撞）
+      box(0.038, 1.82, infillW, sx + 0.01, 1.06, Z(uBase + 0.0225 + infillW / 2), lam, { uv: false, collide: true });
+      box(0.038, 1.82, infillW, sx + 0.01, 1.06, Z(uBase + uOpenB + infillW / 2), lam, { uv: false, collide: true });
+      box(0.044, 1.84, 0.016, sx + 0.01, 1.06, Z(uBase + uOpenA), railAlu, { uv: false, cast: false });
+      box(0.044, 1.84, 0.016, sx + 0.01, 1.06, Z(uBase + uOpenB), railAlu, { uv: false, cast: false });
 
-      // 隔间门（向隔间内推开）
+      const dw = 0.854;   // 比 0.86 门洞小 6mm（每侧 3mm 工艺缝，不露墙）
+      const uH = uOpenA + 0.003;
+      const zH = Z(uBase + uH);
       const pivot = new THREE.Group();
       pivot.position.set(sx + 0.01, 0, zH); add(pivot);
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.032, 1.78, 0.74), lam);
-      panel.position.set(0, 1.05, dir * 0.37);
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.032, 1.78, dw), lam);
+      panel.position.set(0, 1.05, dir * (dw / 2));
       panel.castShadow = true; pivot.add(panel);
       for (const hy of [0.55, 1.55]) {
         const hg = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.07, 8), M.metalLight);
@@ -1106,16 +1119,16 @@ window.World = (function () {
       }
       // 外侧插销 + 内侧旋钮/拉手 + 内侧挂钩
       const bolt = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.05, 0.10), M.metalLight);
-      bolt.position.set(-0.025, 1.05, dir * 0.60); pivot.add(bolt);
+      bolt.position.set(-0.025, 1.05, dir * (dw - 0.14)); pivot.add(bolt);
       const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.05, 8), M.metalLight);
-      knob.rotation.z = Math.PI / 2; knob.position.set(0.035, 1.02, dir * 0.62); pivot.add(knob);
+      knob.rotation.z = Math.PI / 2; knob.position.set(0.035, 1.02, dir * (dw - 0.12)); pivot.add(knob);
       const hook = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.02), M.metalLight);
-      hook.position.set(0.03, 1.66, dir * 0.52); pivot.add(hook);
+      hook.position.set(0.03, 1.66, dir * (dw - 0.22)); pivot.add(hook);
       const no = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 0.08),
         new THREE.MeshBasicMaterial({ map: TEX.numPlate(String(i + 1)), side: THREE.DoubleSide }));
-      no.position.set(-0.02, 1.58, dir * 0.37); no.rotation.y = -Math.PI / 2; pivot.add(no);
+      no.position.set(-0.02, 1.58, dir * (dw / 2)); no.rotation.y = -Math.PI / 2; pivot.add(no);
 
-      const za = zH, zb = zH + dir * 0.74;
+      const za = zH, zb = zH + dir * dw;
       const col = {
         minX: sx - 0.04, maxX: sx + 0.05,
         minZ: Math.min(za, zb), maxZ: Math.max(za, zb) + 0.02, off: false
@@ -1123,7 +1136,7 @@ window.World = (function () {
       CUR.colliders.push(col);
       const d = {
         leaf: pivot, col, open: false, locked: false,
-        baseRy: 0, swing: dir * 1.32, label: label + ' ' + (i + 1) + ' 号隔间', stall: true
+        baseRy: 0, swing: dir * 1.42, label: label + ' ' + (i + 1) + ' 号隔间', stall: true
       };
       CUR.doors.push(d);
       stallDoors.push(d);

@@ -2251,10 +2251,313 @@
   }
 
   const doorTmpV = new THREE.Vector3();
+
+  /* ---------------- 老张：A* 避障寻路 + 平滑转身 + 蹲坑状态机 ---------------- */
+  const Z_TOILET_GOAL_W = { x: 7.68, z: 5.30 };   // 三楼男厕 2 号隔间蹲便器中心（世界坐标）
+  const Z_STROLL_GOALS = [{ x: 18.8, z: 7.4 }, { x: 21.6, z: 6.8 }, { x: 21.5, z: 4.5 }, { x: 15.6, z: 7.5 }];    // 316 室内空旷处（散步目标，世界坐标）
+  const Z_NAV_CELL = 0.25, Z_NAV_R = 0.22;
+
+  function zhangWorldToLocal(w, wx, wz) {
+    const baseW = w.walkG.parent.getWorldPosition(new THREE.Vector3());
+    const v = new THREE.Vector3(wx, baseW.y, wz);
+    w.walkG.parent.worldToLocal(v);
+    return { x: v.x, z: v.z };
+  }
+  function zhangLocalToWorld(w, lx, lz) {
+    const baseW = w.walkG.parent.getWorldPosition(new THREE.Vector3());
+    const v = w.walkG.parent.localToWorld(new THREE.Vector3(lx, baseW.y, lz));
+    return { x: v.x, z: v.z };
+  }
+
+  function zhangHomeStandW(w) {
+    const hw = zhangLocalToWorld(w, w.home.x, w.home.z);
+    return { x: hw.x, z: hw.z + 0.30 };   // 世界 z 增大 = 离身后桌子更远
+  }
+
+  function startZhangPlanBack(w, targetState) {
+    const p = planZhangPath(w, zhangHomeStandW(w));
+    w.navPath = p; w.navIdx = 0;
+    w._backTarget = targetState;
+    w.state = p ? targetState : 'zhangPlanBack';
+  }
+
+  function planZhangPath(w, goalW) {
+    const f3 = world.floors[3];
+    if (!f3) return null;
+    const npcCols = new Set((f3.walkabouts || []).map(x => x.col).filter(Boolean));
+    const doorCols = new Set((f3.doors || []).map(d => d.col).filter(Boolean));
+    const curW = zhangLocalToWorld(w, w.walkG.position.x, w.walkG.position.z);
+    const homeW = zhangLocalToWorld(w, w.home.x, w.home.z);
+
+    const isSmallAround = function (c, pt) {
+      return (c.maxX - c.minX) < 0.85 && (c.maxZ - c.minZ) < 0.85 &&
+        pt.x >= c.minX - 0.05 && pt.x <= c.maxX + 0.05 && pt.z >= c.minZ - 0.05 && pt.z <= c.maxZ + 0.05;
+    };
+    const obs = [];
+    for (const c of f3.colliders) {
+      if (!c || c.off) continue;
+      if (npcCols.has(c) || doorCols.has(c)) continue;
+      if (isSmallAround(c, homeW)) continue;
+      if (isSmallAround(c, goalW)) continue;
+      obs.push(c);
+    }
+
+    const x0 = 2.0, z0 = -2.5;
+    const nx = Math.round((26.5 - x0) / Z_NAV_CELL), nz = Math.round((13.5 - z0) / Z_NAV_CELL);
+    const R = Z_NAV_R;
+    const blocked = new Uint8Array(nx * nz);
+    const circleHits = function (px, pz, r) {
+      for (let i = 0; i < obs.length; i++) {
+        const c = obs[i];
+        const cx = Math.max(c.minX, Math.min(px, c.maxX));
+        const cz = Math.max(c.minZ, Math.min(pz, c.maxZ));
+        const dx = px - cx, dz = pz - cz;
+        if (dx * dx + dz * dz < r * r) return true;
+      }
+      return false;
+    };
+    for (let iz = 0; iz < nz; iz++) {
+      for (let ix = 0; ix < nx; ix++) {
+        const wx = x0 + (ix + 0.5) * Z_NAV_CELL, wz = z0 + (iz + 0.5) * Z_NAV_CELL;
+        if (circleHits(wx, wz, R)) blocked[iz * nx + ix] = 1;
+      }
+    }
+    const toCell = function (px, pz) {
+      return [Math.max(0, Math.min(nx - 1, Math.floor((px - x0) / Z_NAV_CELL))),
+              Math.max(0, Math.min(nz - 1, Math.floor((pz - z0) / Z_NAV_CELL)))];
+    };
+    const segClear = function (ax, az, bx, bz, r) {
+      const L = Math.hypot(bx - ax, bz - az);
+      const steps = Math.max(1, Math.ceil(L / 0.025));
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        if (circleHits(ax + (bx - ax) * t, az + (bz - az) * t, r)) return false;
+      }
+      return true;
+    };
+    const nearestFree = function (px, pz, anchorW) {
+      const c0 = toCell(px, pz);
+      for (let r = 0; r < 16; r++) {
+        for (let dz = -r; dz <= r; dz++) {
+          for (let dx = -r; dx <= r; dx++) {
+            if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+            const ix = c0[0] + dx, iz = c0[1] + dz;
+            if (ix < 0 || ix >= nx || iz < 0 || iz >= nz || blocked[iz * nx + ix]) continue;
+            const wx = x0 + (ix + 0.5) * Z_NAV_CELL, wz = z0 + (iz + 0.5) * Z_NAV_CELL;
+            if (!anchorW || segClear(anchorW.x, anchorW.z, wx, wz, 0.16)) return [ix, iz];
+          }
+        }
+      }
+      return null;
+    };
+    const start = nearestFree(curW.x, curW.z, curW), goal = nearestFree(goalW.x, goalW.z, goalW);
+    if (!start || !goal) return null;
+    const sIdx = start[1] * nx + start[0], gIdx = goal[1] * nx + goal[0];
+
+    const gScore = new Float32Array(nx * nz).fill(1e9);
+    const fScore = new Float32Array(nx * nz).fill(1e9);
+    const came = new Int32Array(nx * nz).fill(-1);
+    const closed = new Uint8Array(nx * nz);
+    gScore[sIdx] = 0; fScore[sIdx] = Math.hypot(goal[0] - start[0], goal[1] - start[1]);
+    const open = [sIdx];
+    const hFun = (ix, iz) => Math.hypot(goal[0] - ix, goal[1] - iz);
+    const dirs = [[1,0,1],[-1,0,1],[0,1,1],[0,-1,1],[1,1,1.4142],[1,-1,1.4142],[-1,1,1.4142],[-1,-1,1.4142]];
+    let found = false;
+    while (open.length) {
+      let bi = 0;
+      for (let i = 1; i < open.length; i++) if (fScore[open[i]] < fScore[open[bi]]) bi = i;
+      const cur = open[bi];
+      open[bi] = open[open.length - 1]; open.pop();
+      if (cur === gIdx) { found = true; break; }
+      if (closed[cur]) continue;
+      closed[cur] = 1;
+      const cx = cur % nx, cz = (cur / nx) | 0;
+      for (const d of dirs) {
+        const nx2 = cx + d[0], nz2 = cz + d[1];
+        if (nx2 < 0 || nx2 >= nx || nz2 < 0 || nz2 >= nz) continue;
+        const ni = nz2 * nx + nx2;
+        if (blocked[ni] || closed[ni]) continue;
+        if (d[0] !== 0 && d[1] !== 0 && (blocked[cz * nx + nx2] || blocked[nz2 * nx + cx])) continue;
+        const ng = gScore[cur] + d[2];
+        if (ng < gScore[ni]) {
+          gScore[ni] = ng; fScore[ni] = ng + hFun(nx2, nz2);
+          came[ni] = cur;
+          if (open.indexOf(ni) === -1) open.push(ni);
+        }
+      }
+    }
+    if (!found) return null;
+    const rawCells = [];
+    let c = gIdx;
+    while (c !== -1) { rawCells.push(c); c = came[c]; }
+    rawCells.reverse();
+    const ptsW = rawCells.map(idx => [x0 + (idx % nx + 0.5) * Z_NAV_CELL, z0 + (Math.floor(idx / nx) + 0.5) * Z_NAV_CELL]);
+    const sm = [];
+    let i0 = 0;
+    sm.push(ptsW[0]);
+    while (i0 < ptsW.length - 1) {
+      let j = ptsW.length - 1;
+      while (j > i0 + 1 && !segClear(ptsW[i0][0], ptsW[i0][1], ptsW[j][0], ptsW[j][1], 0.23)) j--;
+      sm.push(ptsW[j]);
+      i0 = j;
+    }
+    const lastP = sm[sm.length - 1];
+    const ordPts = sm.map(p => zhangWorldToLocal(w, p[0], p[1]));
+    ordPts[ordPts.length - 1] = segClear(lastP[0], lastP[1], goalW.x, goalW.z, 0.22)
+      ? zhangWorldToLocal(w, goalW.x, goalW.z) : ordPts[ordPts.length - 1];
+    return ordPts;
+  }
+
+  function followZhangPath(w, dt, speed) {
+    if (!w.navPath || w.navIdx >= w.navPath.length) return true;
+    const tgt = w.navPath[w.navIdx];
+    const dx = tgt.x - w.walkG.position.x, dz = tgt.z - w.walkG.position.z;
+    const d = Math.hypot(dx, dz);
+    const wantRy = Math.atan2(dx, dz);
+    let diff = wantRy - w.walkG.rotation.y;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    w.walkG.rotation.y += diff * Math.min(1, dt * 7);
+    if (d < 0.06) { w.navIdx++; return w.navIdx >= w.navPath.length; }
+    const step = Math.min(d, speed * dt);
+    w.walkG.position.x += dx / d * step;
+    w.walkG.position.z += dz / d * step;
+    if (world.toggleDoor) {
+      const centerV = new THREE.Vector3();
+      w.walkG.getWorldPosition(doorTmpV);
+      for (const dr of (world.doors || [])) {
+        if (!dr || dr.open || dr.locked || dr.anim) continue;
+        new THREE.Box3().setFromObject(dr.leaf).getCenter(centerV);
+        if (Math.abs(centerV.y - doorTmpV.y) > 1.8) continue;
+        const ddx = centerV.x - doorTmpV.x, ddz = centerV.z - doorTmpV.z;
+        if (ddx * ddx + ddz * ddz < 1.1) world.toggleDoor(dr, true);
+      }
+    }
+    wbWriteCol(w);
+    return false;
+  }
+
+  function updateZhangWalkabout(w, dt) {
+    if (w.state === 'cutscene') return;
+    if (w.state === 'idle') {
+      w.t -= dt;
+      if (w.t > 0) return;
+      const toilet = (state.zhangToilet === 'none');
+      if (!toilet && Math.random() > 0.5) { w.t = 20 + Math.random() * 30; return; }
+      let path = null;
+      if (toilet) path = planZhangPath(w, Z_TOILET_GOAL_W);
+      else {
+        for (const g of Z_STROLL_GOALS) { path = planZhangPath(w, g); if (path) break; }
+      }
+      if (!path) { w.t = 6; return; }
+      w.navPath = path; w.navIdx = 0;
+      w.called = false;
+      w.walkG.visible = true;
+      if (w.idleG !== w.walkG) w.idleG.visible = false;
+      if (world.setZhangWalk) world.setZhangWalk(true);
+      if (toilet) { w.state = 'toiletGo'; state.zhangToilet = 'going'; }
+      else w.state = 'walk';
+      return;
+    }
+    if (w.state === 'zhangPlanBack') {
+      startZhangPlanBack(w, w._backTarget || 'toiletBack');
+      return;
+    }
+    if (w.state === 'walk' || w.state === 'strollBack') {
+      const goingHome = w.state === 'strollBack';
+      if (followZhangPath(w, dt, w.speed || 0.72)) {
+        if (!goingHome) {
+          if (world.setZhangWalk) world.setZhangWalk(true);
+          startZhangPlanBack(w, 'strollBack');
+        } else {
+          w.walkG.position.set(w.home.x, 0, w.home.z);
+          w.walkG.rotation.y = w.home.ry;
+          wbWriteCol(w);
+          w.state = 'idle'; w.t = 24 + Math.random() * 36;
+          w.navPath = null;
+          if (world.setZhangWalk) world.setZhangWalk(false);
+        }
+      }
+      return;
+    }
+    if (w.state === 'toiletGo') {
+      if (followZhangPath(w, dt, w.speed || 0.72)) {
+        const loc = zhangWorldToLocal(w, Z_TOILET_GOAL_W.x, Z_TOILET_GOAL_W.z);
+        w.walkG.position.set(loc.x, 0, loc.z);
+        w.walkG.rotation.y = Math.PI;
+        wbWriteCol(w);
+        w.state = 'toiletWait'; w.t = 150;
+        state.zhangToilet = 'waiting';
+        sendZhangPaperMsg();
+        if (world.setZhangMode) world.setZhangMode('squat');
+        if (world.toggleDoor) {
+          w.walkG.getWorldPosition(doorTmpV);
+          for (const r of world.interacts) {
+            const dr = r.door;
+            if (!dr || !dr.stall || !dr.open || dr.anim) continue;
+            dr.leaf.getWorldPosition(w._doorV || (w._doorV = new THREE.Vector3()));
+            if (w._doorV.distanceToSquared(doorTmpV) < 1.2) world.toggleDoor(dr, true);
+          }
+        }
+      }
+      return;
+    }
+    if (w.state === 'toiletWait') {
+      if (world.setZhangMode) world.setZhangMode('squat');
+      w.t -= dt;
+      if (state.zhangToilet === 'given') {
+        if (w.t <= 0) {
+          if (Sfx.flush) Sfx.flush();
+          if (world.toggleDoor) {
+            w.walkG.getWorldPosition(doorTmpV);
+            for (const r of world.interacts) {
+              const dr = r.door;
+              if (!dr || !dr.stall || dr.open || dr.anim) continue;
+              dr.leaf.getWorldPosition(w._doorV || (w._doorV = new THREE.Vector3()));
+              if (w._doorV.distanceToSquared(doorTmpV) < 0.81) world.toggleDoor(dr, true);
+            }
+          }
+          state.zhangToilet = 'returning';
+          state.ipadReady = true;
+          if (world.showRewardIPad) world.showRewardIPad();
+          refreshFocus();
+          addHint('zhang_reward', '老张似乎有什么东西要作为奖赏给你，去 316 看看吧');
+          setObjective('老张似乎有什么东西要作为奖赏给你，去 316 看看吧');
+          say('隔间门「咔哒」一声开了，老张冲你挤了挤眼：<br>「够意思！你先回 316，我给你拿个好东西。」', 6400);
+          if (world.setZhangWalk) world.setZhangWalk(true);
+          startZhangPlanBack(w, 'toiletBack');
+        }
+        return;
+      }
+      if (!w.called && player.pos.x > 4.8 && player.pos.x < 8.4 && player.pos.z > 1.2 && player.pos.z < 6.8) {
+        w.called = true;
+        say('男厕 2 号隔间里传出老张有气无力的声音：<br>「……04？是你吗！群里喊送纸没人回，帮我拿点纸！」', 5600);
+      }
+      if (w.t <= 0) {
+        state.zhangToilet = 'none';
+        if (world.setZhangWalk) world.setZhangWalk(true);
+        startZhangPlanBack(w, 'toiletBack');
+      }
+      return;
+    }
+    if (w.state === 'toiletBack') {
+      if (followZhangPath(w, dt, w.speed || 0.72)) {
+        w.walkG.position.set(w.home.x, 0, w.home.z);
+        w.walkG.rotation.y = w.home.ry;
+        if (state.zhangToilet === 'returning') state.zhangToilet = 'done';
+        w.state = 'idle'; w.t = 24 + Math.random() * 36;
+        w.navPath = null;
+        wbWriteCol(w);
+        if (world.setZhangWalk) world.setZhangWalk(false);
+      }
+    }
+  }
+
   function updateWalkabouts(dt) {
     const list = world.walkabouts || [];
     for (const w of list) {
       if (w.state === 'cutscene') continue;
+      if (w.key === 'zhang') { updateZhangWalkabout(w, dt); continue; }
       if (!w.mirror && w.col && w.dx === undefined) {
         w.dx = (w.col.minX + w.col.maxX) / 2 - w.walkG.position.x;
         w.dz = (w.col.minZ + w.col.maxZ) / 2 - w.walkG.position.z;
@@ -2556,6 +2859,11 @@
 
   document.getElementById('btnStart').addEventListener('click', playIntro);
   document.getElementById('btnAgain').addEventListener('click', () => location.reload());
+
+
+
+
+
 
   /* ---------------- 暂停 / 设置 ---------------- */
   const setEls = {
