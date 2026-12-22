@@ -59,6 +59,8 @@
     phone: 0, knowPhonePw: false, phoneUnlocked: false,
     dogQuest: 0, pcLogin: false,
     knowZhangPw: false, zhangPcOpen: false, coffeeHinted: false, yuMet: false,
+    ipad: 0, ipadUnlocked: false, zhangToilet: 'none', paper: 0, zhangClue: false,
+    wechatPaperMsg: false, wechatNotified: false, ipadReady: false, ipadCutsceneDone: false,
     ing: { powder: 0, ice: 0, milk: 0, tea: 0 }, drink: null
   };
 
@@ -161,6 +163,12 @@
 
   function talkLu() {
     if (giveDrink('lu')) return;
+    if (state.zhangToilet === 'waiting' || state.zhangToilet === 'needPaper') {
+      say('「老张？拉肚子蹲三楼男厕去了，在群里喊了半天送纸。」卢缪博头也没抬。<br>「我座位右手边有包餐巾纸，你拿去给他吧 —— 或者男厕洗手池靠门口的墙上也有卷纸。」', 8600);
+      addHint('q_paper', '<b>老张的委托</b>：卢缪博座位右手边有餐巾纸，男厕洗手池旁墙上也有卷纸');
+      setObjective('拿纸给三楼男厕 2 号隔间的老张');
+      return;
+    }
     if (state.chopQuest === 0) {
       state.chopQuest = 1;
       if (state.chopTaken) {
@@ -197,13 +205,74 @@
     setObjective('把咖啡端给老张');
   }
 
+  /* ---------------- 老张拉肚子：316 微信群求送纸 ---------------- */
+  function sendZhangPaperMsg() {
+    if (state.wechatPaperMsg) return;
+    state.wechatPaperMsg = true;
+    const grp = IP_CHATS.find(function (c) { return c.name === '316 训练队'; });
+    if (grp && !grp.msgs.some(function (m) { return m[1].indexOf('菊花') >= 0; })) {
+      grp.msgs.push(['老张', '我的菊花有重大情况，群里是否勇士愿意给我送纸']);
+    }
+    notifyWechatPaper();
+  }
+
+  function notifyWechatPaper() {
+    if (!state.wechatPaperMsg || state.wechatNotified || state.phone <= 0 || !state.phoneUnlocked) return;
+    if (state.zhangToilet === 'given' || state.zhangToilet === 'returning' || state.zhangToilet === 'done') return;
+    state.wechatNotified = true;
+    Sfx.notify();
+    addHint('wechat_paper', '微信 · 316 训练队群 · 老张：<br>「我的菊花有重大情况，群里是否勇士愿意给我送纸」');
+    if (state.paper <= 0) setObjective('去三楼男厕给老张送纸（卢缪博座位右手边 / 男厕洗手池旁墙上）');
+    say('手机在兜里震了一下。<br>316 训练队群里，老张发了一条消息：<br>「我的菊花有重大情况，群里是否勇士愿意给我送纸」', 7800);
+  }
+
+  function takePaper(kind, obj) {
+    if (state.paper > 0) { say('你手里已经有纸了。', 2200); return; }
+    state.paper = (kind === 'roll') ? 2 : 1;
+    if (obj && obj.parent) obj.parent.remove(obj);
+    Sfx.pickup();
+    say(kind === 'roll'
+      ? '你从洗手池靠门口的墙上扯了几截卷纸，塞进校服兜里。'
+      : '你从卢缪博座位右手边拿了一包餐巾纸。<br>—— 希望卢缪博不会发现。', 4200);
+    if (state.zhangToilet === 'waiting' || state.zhangToilet === 'needPaper' || state.zhangToilet === 'going') {
+      addHint('paper_have', '纸到手了：去三楼男厕 <b>2 号隔间</b>交给老张');
+      setObjective('把纸送到三楼男厕 2 号隔间给老张');
+    }
+  }
+
   function talkZhang() {
+    // 他在厕所：没带纸 → 给纸 → 5 秒后出来 → 回 316 拿 iPad 奖赏
+    if (state.zhangToilet === 'given' || state.zhangToilet === 'returning') {
+      say('「马上马上，腿都蹲麻了……」隔间里传来冲水声。', 3200);
+      return;
+    }
+    if (state.zhangToilet === 'waiting' || state.zhangToilet === 'needPaper') {
+      if (state.paper > 0) {
+        const wasRoll = (state.paper === 2);
+        state.paper = 0;
+        state.zhangToilet = 'given';
+        state.zhangClue = true;
+        const zw = (world.walkabouts || []).find(function (w) { return w.key === 'zhang'; });
+        if (zw && zw.state === 'toiletWait') zw.t = 5.0;
+        Sfx.pickup();
+        say('你把' + (wasRoll ? '卷纸' : '餐巾纸') + '从隔间门缝下递了进去。<br>「……谢了！够意思，回头必有重谢！」', 5200);
+        addHint('zhang_clue', '老张把<b>离开学校的线索</b>也发到了你手机上（按 <b>T</b> 查看）');
+        return;
+      }
+      state.zhangToilet = 'needPaper';
+      Sfx.ui();
+      say('隔间里传出老张有气无力的声音：<br>「是 04 吗……完了，拉肚子没带纸，群里喊了半天也没人回。」<br>「卢缪博座位右手边有包餐巾纸，或者门口洗手池靠门口的墙上挂着卷纸，帮我拿点！」', 9600);
+      addHint('q_paper', '<b>老张的委托</b>：卢缪博座位右手边有餐巾纸，男厕洗手池旁墙上也有卷纸');
+      setObjective('拿纸给三楼男厕 2 号隔间的老张');
+      return;
+    }
     // 端着咖啡来：他告诉你他电脑的密码
     if (state.drink === 'coffee') {
       state.drink = null;
       state.coffeeGiven = true;
       state.knowZhangPw = true;
       Sfx.pickup();
+      if (world.zhangTakeCoffee) world.zhangTakeCoffee();
       say('老张接过咖啡，喝了一大口，盯着屏幕看了两秒：<br>「……行吧。我电脑密码 <em>316316</em>，别动我别的文件。」', 8600);
       addHint('zhang_pw', '老张的电脑密码 = <b>316316</b>');
       setObjective('解锁老张的电脑');
@@ -432,6 +501,8 @@
     clue: function () { state.clues++; },
     addHint: addHint,
     takeChopsticks: takeChopsticks,
+    takePaper: takePaper,
+    startIPadCutscene: startIPadCutscene,
     talkLu: talkLu,
     talkZhang: talkZhang,
     makeCoffee: makeCoffee,
@@ -974,7 +1045,7 @@
   }).join('');
   const BK_PAGES = [
     { d: '2025 年 10 月 29 日',
-      t: '我在训练室有了一个位置。<br>账户名是 <b>水产</b>，密码是 <b>root0000</b>。<br><br>老张把钥匙放在机柜顶上，说「整层就这一把，别弄丢」。<br>第三个工位，靠窗，显示器比教室里的亮。' },
+      t: '我在训练室有了一个位置。<br>账户名是 <b>水产</b>，密码是 <b>root0000</b>。' },
     { d: '2025 年 11 月 6 日',
       t: '还好去听了老张的课，最近上课都很轻松，不听也能学会，不愧是我。<br>最近都在画画了，感觉有点对不起在316的位置，后面还是认真一点专心搞项目吧。',
       corner: '天降刀竹马病娇偏执牛头囚禁精神折磨贵族平民强制爱' },
@@ -1102,7 +1173,13 @@
         '<div class="ph-msg"><div class="from">朱捷（班主任）· 22:58</div>' +
         '<div class="txt">手机我收走了，锁在你朱老师办公室的手机箱里。<br>期末考完，来办公室跟我谈。</div></div>' +
         '<div class="ph-msg"><div class="from">卢缪博 · 23:12</div>' +
-        '<div class="txt">今晚 <em>316</em> 老样子，别迟到。<br>老张的咖啡你懂的。</div></div>';
+        '<div class="txt">今晚 <em>316</em> 老样子，别迟到。<br>老张的咖啡你懂的。</div></div>' +
+        (state.wechatPaperMsg ?
+          '<div class="ph-msg"><div class="from">316 训练队（群）· 老张 · 刚刚</div>' +
+          '<div class="txt">我的菊花有重大情况，群里是否勇士愿意给我送纸</div></div>' : '') +
+        (state.zhangClue ?
+          '<div class="ph-msg"><div class="from">老张 · 刚刚</div>' +
+          '<div class="txt">想出去？先把电通了。保险丝有三根：你们班讲台柜一根、你们班储物柜一根、一楼烹饪实训室一根。<br>通了电去四楼机房，主控台抽屉里有<em>大门的钥匙</em>。<br>别跟朱捷说是我说的。</div></div>' : '');
     }
   }
   function phInput(d) {
@@ -1118,6 +1195,7 @@
           say('解锁了。未读消息停在两条：<br>朱捷：「手机我收走了，期末考完来办公室谈。」<br>卢缪博：「今晚 <em>316</em> 老样子，别迟到。」', 9000);
           G.clue();
           addHint('phone_open', '手机已解锁：朱捷和卢缪博的消息');
+          notifyWechatPaper();
         }, 480);
       } else {
         Sfx.locked();
@@ -1141,6 +1219,203 @@
     phOpen = false;
     phRoot.classList.add('hidden');
     if (mode === 'phone') { mode = 'playing'; if (!isTouch) canvas.requestPointerLock(); }
+  }
+
+  /* ---------------- iPad（316 我的工位上拿走：绘画 / 微信 / 游戏图标） ---------------- */
+  const ipRoot = document.getElementById('ipad');
+  const ipScreen = document.getElementById('ipScreen');
+  const IP_PW = '0000';      // 速写本第 5 页写着
+  let ipOpen = false, ipState = 'lock', ipCode = '', ipChat = -1;
+  const IP_CHATS = [
+    { name: '朱捷（班主任）', msgs: [['他', '手机我收走了，锁在办公室的手机箱里。'], ['他', '期末考完，来办公室跟我谈。'], ['我', '好的老师……']] },
+    { name: '卢缪博', msgs: [['他', '今晚 316 老样子，别迟到。'], ['他', '老张的咖啡你懂的。'], ['我', '知道了，枕头人。']] },
+    { name: '张赫伦', msgs: [['他', '我的法克，站狗又自己下回来了。'], ['他', '删了也没用，它还在运行。'], ['我', '……你重启试试？'], ['他', '重启了。它哭了。']] },
+    { name: '316 训练队', msgs: [['老张', '最近学校里面不太平，你们晚上小心一点。'], ['卢缪博', '收到。'], ['张赫伦', '收到。'], ['虞佳慧', '收到～']] },
+    { name: '虞佳慧学姐', msgs: [['她', '04，速写本记得收好，别乱丢。'], ['她', '还有，少喝点冰的。']] }
+  ];
+
+  function takeIPad() {
+    if (state.ipad > 0) return;
+    state.ipad = 1;
+    Sfx.pickup();
+    say('拿起桌上的 iPad。粉色的壳，还留着体温。<br>按 <em>I</em> 使用 —— 锁屏要密码，速写本上好像写过。', 6200);
+    addHint('ipad_have', 'iPad 到手：按 <b>I</b> 使用（锁屏密码在速写本上）');
+  }
+
+  function renderIPad() {
+    if (!ipScreen) return;
+    if (ipState === 'lock') {
+      ipScreen.style.backgroundImage = 'url(tex/ipad_lock.jpg)';
+      ipScreen.innerHTML = '<div class="ip-swipe" id="ipSwipe">⌃ 上滑解锁</div>';
+      document.getElementById('ipSwipe').onclick = function () { Sfx.ui(); ipState = 'pass'; ipCode = ''; renderIPad(); };
+    } else if (ipState === 'pass') {
+      ipScreen.style.backgroundImage = 'url(tex/ipad_lock.jpg)';
+      let dots = '';
+      for (let i = 0; i < 4; i++) dots += '<i class="' + (i < ipCode.length ? 'on' : '') + '"></i>';
+      let kb = '';
+      ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'].forEach(function (k2) {
+        kb += k2 === '' ? '<span></span>' : '<button data-k="' + k2 + '">' + k2 + '</button>';
+      });
+      ipScreen.innerHTML =
+        '<div class="ip-dim"></div>' +
+        '<div class="ip-pass-tip">输入密码</div>' +
+        '<div class="ip-dots" id="ipDots">' + dots + '</div>' +
+        '<div class="ip-kp">' + kb + '</div>';
+      ipScreen.querySelectorAll('.ip-kp button').forEach(function (b) {
+        b.onclick = function () {
+          const k2 = b.dataset.k;
+          if (k2 === '⌫') { ipCode = ipCode.slice(0, -1); renderIPad(); }
+          else ipInput(k2);
+        };
+      });
+    } else if (ipState === 'home') {
+      ipScreen.style.backgroundImage = 'url(tex/ipad_home.jpg)';
+      ipScreen.innerHTML =
+        '<div class="ip-zone" style="left:61.9%;top:87.2%;width:7%;height:8.8%" data-app="wechat" title="微信"></div>' +
+        '<div class="ip-zone" style="left:77.1%;top:87.2%;width:7%;height:8.8%" data-app="draw" title="绘画"></div>' +
+        '<div class="ip-zone" style="left:26.1%;top:38.5%;width:7.4%;height:11%" data-app="star" title="星布谷地"></div>' +
+        '<div class="ip-app" style="left:39.2%;top:38.5%" data-app="xxl"><div class="ic">🧩</div><div class="nm">消消乐</div></div>' +
+        '<div class="ip-app" style="left:53.3%;top:38.5%" data-app="ylgy"><div class="ic">🐑</div><div class="nm">羊了个羊</div></div>';
+      ipScreen.querySelectorAll('[data-app]').forEach(function (z) {
+        z.onclick = function () { ipOpenApp(z.dataset.app); };
+      });
+    } else if (ipState === 'draw') { renderIpDraw(); }
+    else if (ipState === 'wechat') { renderIpWx(); }
+  }
+
+  function ipInput(d) {
+    if (ipCode.length >= 4) return;
+    ipCode += d;
+    Sfx.ui();
+    renderIPad();
+    if (ipCode.length === 4) {
+      if (ipCode === IP_PW) {
+        state.ipadUnlocked = true;
+        setTimeout(function () { ipState = 'home'; renderIPad(); }, 220);
+      } else {
+        Sfx.locked();
+        const dd = document.getElementById('ipDots');
+        if (dd) dd.classList.add('err');
+        setTimeout(function () { ipCode = ''; renderIPad(); }, 400);
+      }
+    }
+  }
+
+  function ipToast(txt) {
+    const t = document.createElement('div');
+    t.className = 'ip-toast';
+    t.textContent = txt;
+    ipScreen.appendChild(t);
+    setTimeout(function () { t.classList.add('out'); }, 1700);
+    setTimeout(function () { if (t.parentElement) t.remove(); }, 2200);
+  }
+
+  function ipOpenApp(app) {
+    Sfx.ui();
+    if (app === 'draw') { ipState = 'draw'; renderIPad(); }
+    else if (app === 'wechat') { ipState = 'wechat'; ipChat = -1; renderIPad(); }
+    else if (app === 'star') ipToast('《星布谷地》资源下载中…… 87%');
+    else if (app === 'xxl') ipToast('《消消乐》还在下载资源，敬请期待');
+    else if (app === 'ylgy') ipToast('《羊了个羊》还在下载资源，敬请期待');
+  }
+
+  /* 绘画软件：能真的画 */
+  function renderIpDraw() {
+    ipScreen.style.backgroundImage = 'none';
+    ipScreen.innerHTML =
+      '<div class="ip-draw">' +
+      '<div class="ip-draw-bar"><span class="ip-draw-title">绘 画</span>' +
+      ['#2a2a2e', '#d0342c', '#e88a2e', '#e8c52e', '#3a9a4e', '#2e6fd0', '#7a4ed0', '#e87ab0'].map(function (c) {
+        return '<button class="ip-clr" data-c="' + c + '" style="background:' + c + '"></button>';
+      }).join('') +
+      '<button class="ip-tool" data-t="s">细</button><button class="ip-tool" data-t="m">中</button><button class="ip-tool" data-t="l">粗</button>' +
+      '<button class="ip-tool" data-t="e">橡皮</button><button class="ip-tool" data-t="c">清空</button>' +
+      '<button class="ip-tool back" data-t="b">‹ 返回</button>' +
+      '</div><canvas class="ip-cv" id="ipCv"></canvas></div>';
+    const cv2 = document.getElementById('ipCv');
+    cv2.width = cv2.parentElement.clientWidth;
+    cv2.height = cv2.parentElement.clientHeight - 34;
+    const g2 = cv2.getContext('2d');
+    g2.fillStyle = '#f6f2ea'; g2.fillRect(0, 0, cv2.width, cv2.height);
+    g2.lineCap = 'round'; g2.lineJoin = 'round';
+    let color = '#2a2a2e', size = 4, eraser = false, drawing = false, lx2 = 0, ly2 = 0;
+    function pos(ev) { const r = cv2.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
+    cv2.onpointerdown = function (ev) {
+      drawing = true;
+      const p = pos(ev); lx2 = p[0]; ly2 = p[1];
+      try { cv2.setPointerCapture(ev.pointerId); } catch (err) { }
+    };
+    cv2.onpointermove = function (ev) {
+      if (!drawing) return;
+      const p = pos(ev);
+      g2.strokeStyle = eraser ? '#f6f2ea' : color;
+      g2.lineWidth = eraser ? size * 4 : size;
+      g2.beginPath(); g2.moveTo(lx2, ly2); g2.lineTo(p[0], p[1]); g2.stroke();
+      lx2 = p[0]; ly2 = p[1];
+    };
+    cv2.onpointerup = function () { drawing = false; };
+    ipScreen.querySelectorAll('.ip-clr').forEach(function (b) {
+      b.onclick = function () { color = b.dataset.c; eraser = false; Sfx.ui(); };
+    });
+    ipScreen.querySelectorAll('.ip-tool').forEach(function (b) {
+      b.onclick = function () {
+        const t = b.dataset.t;
+        Sfx.ui();
+        if (t === 's') { size = 2; eraser = false; }
+        else if (t === 'm') { size = 5; eraser = false; }
+        else if (t === 'l') { size = 10; eraser = false; }
+        else if (t === 'e') eraser = true;
+        else if (t === 'c') { g2.fillStyle = '#f6f2ea'; g2.fillRect(0, 0, cv2.width, cv2.height); }
+        else if (t === 'b') { ipState = 'home'; renderIPad(); }
+      };
+    });
+  }
+
+  /* 微信 */
+  function renderIpWx() {
+    ipScreen.style.backgroundImage = 'none';
+    if (ipChat < 0) {
+      ipScreen.innerHTML =
+        '<div class="ip-wx"><div class="ip-wx-bar"><span class="ip-wx-back" id="ipWxHome">‹</span>微信</div>' +
+        '<div class="ip-wx-list">' +
+        IP_CHATS.map(function (c, i) {
+          return '<div class="ip-wx-item" data-i="' + i + '"><div class="av">' + c.name[0] + '</div>' +
+            '<div class="tt"><div class="nm">' + c.name + '</div><div class="pv">' +
+            c.msgs[c.msgs.length - 1][1] + '</div></div></div>';
+        }).join('') + '</div></div>';
+      document.getElementById('ipWxHome').onclick = function () { ipState = 'home'; renderIPad(); };
+      ipScreen.querySelectorAll('.ip-wx-item').forEach(function (it) {
+        it.onclick = function () { Sfx.ui(); ipChat = Number(it.dataset.i); renderIpWx(); };
+      });
+    } else {
+      const c = IP_CHATS[ipChat];
+      ipScreen.innerHTML =
+        '<div class="ip-wx"><div class="ip-wx-bar"><span class="ip-wx-back" id="ipWxBack">‹</span>' + c.name + '</div>' +
+        '<div class="ip-wx-msgs">' +
+        c.msgs.map(function (m) {
+          return '<div class="ip-bub' + (m[0] === '我' ? ' me' : '') + '">' + m[1] + '</div>';
+        }).join('') + '</div></div>';
+      document.getElementById('ipWxBack').onclick = function () { ipChat = -1; renderIpWx(); };
+    }
+  }
+
+  function openIPad() {
+    if (state.ipad <= 0) {
+      say(state.ipadReady ? 'iPad 就在你 316 的电脑桌上。' : '你的 iPad 还在老张那里。', 2800);
+      return;
+    }
+    ipOpen = true;
+    mode = 'ipad';
+    ipState = state.ipadUnlocked ? 'home' : 'lock';
+    ipCode = '';
+    renderIPad();
+    ipRoot.classList.remove('hidden');
+    document.exitPointerLock();
+  }
+  function closeIPad() {
+    ipOpen = false;
+    ipRoot.classList.add('hidden');
+    if (mode === 'ipad') { mode = 'playing'; if (!isTouch) canvas.requestPointerLock(); }
   }
 
   /* ---------------- 电脑登录（水产 root0000 = 速写本第一页；老张 316316 = 咖啡换的） ---------------- */
@@ -1372,6 +1647,10 @@
   /* ---------------- 输入 ---------------- */
   const keys = { w: false, a: false, s: false, d: false, shift: false };
   window.addEventListener('keydown', e => {
+    if (mode === 'intro') {
+      if (e.code === 'Space') { e.preventDefault(); startIntroHold(); }
+      return;
+    }
     if (mode === 'book') {
       if (e.key === 'ArrowLeft' || e.key === 'a') { e.preventDefault(); flipBook(-1); }
       if (e.key === 'ArrowRight' || e.key === 'd') { e.preventDefault(); flipBook(1); }
@@ -1399,6 +1678,16 @@
       }
       return;
     }
+    if (mode === 'ipad') {
+      const ik = e.key;
+      if (ik === 'Escape' || ik.toLowerCase() === 'i') { closeIPad(); return; }
+      if (ipState === 'lock' && (ik === 'Enter' || ik === ' ' || ik === 'ArrowUp')) { e.preventDefault(); ipState = 'pass'; ipCode = ''; renderIPad(); return; }
+      if (ipState === 'pass') {
+        if (ik >= '0' && ik <= '9') ipInput(ik);
+        if (ik === 'Backspace') { ipCode = ipCode.slice(0, -1); renderIPad(); }
+      }
+      return;
+    }
     const k = e.key.toLowerCase();
     if (k === 'w' || k === 'arrowup') keys.w = true;
     if (k === 's' || k === 'arrowdown') keys.s = true;
@@ -1408,6 +1697,7 @@
     if (k === 'e' && mode === 'playing') doInteract();
     if (k === 'f' && mode === 'playing') toggleFlash();
     if (k === 't' && mode === 'playing') openPhone();
+    if (k === 'i' && mode === 'playing') openIPad();
     if (e.code === 'Space') { e.preventDefault(); tryJump(); }
     if (k === 'r' && mode === 'playing') respawn();
     if (e.key === 'Escape') {
@@ -1417,6 +1707,7 @@
     }
   });
   window.addEventListener('keyup', e => {
+    if (e.code === 'Space') cancelIntroHold();
     const k = e.key.toLowerCase();
     if (k === 'w' || k === 'arrowup') keys.w = false;
     if (k === 's' || k === 'arrowdown') keys.s = false;
@@ -1705,8 +1996,8 @@
     const amp = moving ? (run ? 0.055 : 0.034) : 0.008;
     player.bobY += (Math.sin(player.bob) * amp - player.bobY) * Math.min(1, dt * 14);
 
-    // 边界（世界已经扩到 x -49.4 ~ 14，别再卡在老的 ±19）
-    player.pos.x = Math.max(-49.2, Math.min(14.2, player.pos.x));
+    // 边界（世界已经扩到 x -49.4 ~ 24.4，别再卡在老的 ±19）
+    player.pos.x = Math.max(-49.2, Math.min(24.0, player.pos.x));
     player.pos.z = Math.max(-15, Math.min(15.6, player.pos.z));
 
     // 相机
@@ -1732,7 +2023,13 @@
       d.anim.t += dt;
       const k = Math.min(1, d.anim.t / d.anim.dur);
       const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-      if (d.slideFrom !== undefined) {
+      if (d.foldPanels) {
+        // 折叠门：各门板绕铰链交替正反向旋转，之字形折叠
+        const p = d.open ? e : 1 - e;
+        for (let i = 0; i < d.foldPanels.length; i++) {
+          d.foldPanels[i].rotation.y = (i % 2 === 0 ? 1 : -1) * (d.foldAngle || 1.45) * p;
+        }
+      } else if (d.slideFrom !== undefined) {
         // 推拉门：门扇沿墙滑动
         d.leaf.position.x = d.slideFrom + (d.slideTo - d.slideFrom) * (d.open ? e : 1 - e);
       } else {
@@ -1830,6 +2127,255 @@
     }
   }
 
+  /* 316 在 room316Group 里（整体旋转 180°+平移）：组内坐标 → 世界坐标为 (-x-26.4, -z)。
+     走动 NPC 的碰撞盒登记在世界空间，位置却在组内空间，所以 mirror 的 NPC 每帧要换算。 */
+  function wbWriteCol(w) {
+    if (!w.col) return;
+    if (w.mirror) {
+      const cx = -w.walkG.position.x - 26.4, cz = -w.walkG.position.z;
+      w.col.minX = cx - w.hw; w.col.maxX = cx + w.hw;
+      w.col.minZ = cz - w.hd; w.col.maxZ = cz + w.hd;
+    } else {
+      const cx = w.walkG.position.x + (w.dx || 0), cz = w.walkG.position.z + (w.dz || 0);
+      w.col.minX = cx - w.hw; w.col.maxX = cx + w.hw;
+      w.col.minZ = cz - w.hd; w.col.maxZ = cz + w.hd;
+    }
+  }
+  /* ---------------- iPad 归还过场动画（送纸奖赏） ---------------- */
+  let ipadCs = null;
+  const csV1 = new THREE.Vector3(), csLookTarget = new THREE.Vector3();
+  function startIPadCutscene() {
+    if (mode !== 'playing' || !state.ipadReady || state.ipad > 0 || ipadCs) return;
+    const zw = (world.walkabouts || []).find(function (w) { return w.key === 'zhang'; });
+    if (!zw) return;
+    if (sitting) sitting = false;
+    mode = 'cutscene';
+    curTarget = null;
+    updatePrompt();
+    ui.cross.style.opacity = '0';
+    ui.hud.classList.add('gone');
+    zw.state = 'cutscene';
+    zw.walkG.visible = true;
+    if (zw.idleG !== zw.walkG) zw.idleG.visible = false;
+    world.setZhangWalk(true);
+    zw.walkG.position.set(-47.25, 0, -4.95);
+    zw.walkG.rotation.y = 0;
+    ipadCs = {
+      t: 0, zw: zw, stage: 0, idx: 0,
+      camFrom: camera.position.clone(),
+      camTo: new THREE.Vector3(18.85, 6.8 + 1.58, 3.50),
+      look: new THREE.Vector3(18.95, 7.70, 4.55),
+      outPts: [{ x: -47.25, z: -3.55 }, { x: -46.02, z: -3.62 }],
+      backPts: [{ x: -47.25, z: -3.55 }, { x: -47.25, z: -4.95 }, { x: zw.home.x, z: zw.home.z }]
+    };
+    csLookTarget.copy(ipadCs.look);
+  }
+
+  function csMove(walkG, pts, idx, speed, dt) {
+    const tgt = pts[idx];
+    const dx = tgt.x - walkG.position.x, dz = tgt.z - walkG.position.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.04) return idx + 1;
+    const step = Math.min(d, speed * dt);
+    walkG.position.x += dx / d * step;
+    walkG.position.z += dz / d * step;
+    walkG.rotation.y = Math.atan2(dx, dz);
+    return idx;
+  }
+
+  function updateCutscene(dt) {
+    const cs = ipadCs;
+    if (!cs) return;
+    cs.t += dt;
+    const t = cs.t;
+    const g = cs.zw.walkG;
+    const ck = Math.min(1, t / 1.1);
+    const ce = ck * ck * (3 - 2 * ck);
+    camera.position.lerpVectors(cs.camFrom, cs.camTo, ce);
+
+    if (cs.stage === 0) {
+      cs.idx = csMove(g, cs.outPts, cs.idx, 1.05, dt);
+      g.getWorldPosition(csV1); csV1.y += 1.22;
+      csLookTarget.copy(csV1);
+      if (cs.idx >= cs.outPts.length) {
+        cs.stage = 1;
+        world.setZhangWalk(false);
+        if (world.zhangPlayTake) world.zhangPlayTake();
+        Sfx.pickup();
+        say('老张走到你身侧，把 iPad 递过来：<br>「iPad 还给你咯。上课可别再玩了，不然下次……我就只能让你妈妈来拿了。」', 6600);
+      }
+    } else if (cs.stage === 1) {
+      let dy = (Math.PI / 2) - g.rotation.y;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      g.rotation.y += dy * Math.min(1, dt * 6);
+      g.getWorldPosition(csV1); csV1.y += 1.46;
+      csLookTarget.copy(csV1);
+      if (t > 4.0 && state.ipadReady) {
+        state.ipadReady = false;
+        world.hideRewardIPad();
+      }
+      if (t >= 9.4) {
+        cs.stage = 2; cs.idx = 0;
+        world.setZhangWalk(true);
+      }
+    } else if (cs.stage === 2) {
+      cs.idx = csMove(g, cs.backPts, cs.idx, 1.15, dt);
+      if (t < 10.9) {
+        g.getWorldPosition(csV1); csV1.y += 1.25;
+        csLookTarget.copy(csV1);
+      } else {
+        csLookTarget.set(18.95, 7.62, 4.55);
+      }
+      if (cs.idx >= cs.backPts.length) {
+        g.position.set(cs.zw.home.x, 0, cs.zw.home.z);
+        g.rotation.y = cs.zw.home.ry;
+        world.setZhangWalk(false);
+        cs.zw.state = 'idle'; cs.zw.t = 45;
+        if (state.zhangToilet === 'returning') state.zhangToilet = 'done';
+        state.ipad = 1; state.ipadReady = false; state.ipadCutsceneDone = true;
+        addHint('ipad_have', 'iPad 到手：按 <b>I</b> 使用（锁屏密码在速写本上）');
+        player.yaw = Math.PI; player.pitch = -0.10;
+        camera.position.copy(cs.camTo);
+        ipadCs = null;
+        mode = 'playing';
+        ui.hud.classList.remove('gone');
+        ui.cross.style.opacity = '';
+        say('老张回自己工位去了。iPad 已经在你身上 —— 按 <em>I</em> 随时拿出来（锁屏密码在速写本上）。', 5600);
+        return;
+      }
+    }
+    cs.look.lerp(csLookTarget, 1 - Math.exp(-dt * 4.8));
+    camera.lookAt(cs.look);
+  }
+
+  const doorTmpV = new THREE.Vector3();
+  function updateWalkabouts(dt) {
+    const list = world.walkabouts || [];
+    for (const w of list) {
+      if (w.state === 'cutscene') continue;
+      if (!w.mirror && w.col && w.dx === undefined) {
+        w.dx = (w.col.minX + w.col.maxX) / 2 - w.walkG.position.x;
+        w.dz = (w.col.minZ + w.col.maxZ) / 2 - w.walkG.position.z;
+      }
+      if (w.state === 'idle') {
+        w.t -= dt;
+        if (w.t > 0) continue;
+        // 决定动不动：老张第一次起身必去三楼男厕拉肚子（触发微信群求送纸）
+        let toilet = false;
+        if (w.key === 'zhang' && state.zhangToilet === 'none') toilet = true;
+        if (!toilet && Math.random() > (w.key === 'zhang' ? 0.5 : 0.55)) {
+          w.t = 24 + Math.random() * 36;   // 这次不动，过会儿再掷一次
+          continue;
+        }
+        w.state = toilet ? 'toiletGo' : 'walk';
+        w.pts = toilet ? w.toiletPts : w.strollPts;
+        w.idx = 0; w.dir = 1; w.called = false;
+        w.walkG.position.set(w.home.x, 0, w.home.z);
+        w.walkG.rotation.y = w.home.ry;
+        if (w.idleG !== w.walkG) { w.idleG.visible = false; w.walkG.visible = true; }
+        if (w.key === 'zhang' && world.setZhangWalk) world.setZhangWalk(true);
+        if (toilet) state.zhangToilet = 'going';
+        continue;
+      }
+      if (w.state === 'toiletWait') {
+        w.t -= dt;
+        if (state.zhangToilet === 'given') {
+          if (w.t <= 0) {
+            if (Sfx.flush) Sfx.flush();
+            if (world.toggleDoor) {
+              w.walkG.getWorldPosition(doorTmpV);
+              for (const r of world.interacts) {
+                const dr = r.door;
+                if (!dr || !dr.stall || dr.open || dr.anim) continue;
+                dr.leaf.getWorldPosition(w._doorV || (w._doorV = new THREE.Vector3()));
+                if (w._doorV.distanceToSquared(doorTmpV) < 0.81) world.toggleDoor(dr);
+              }
+            }
+            state.zhangToilet = 'returning';
+            state.ipadReady = true;
+            if (world.showRewardIPad) world.showRewardIPad();
+            refreshFocus();
+            addHint('zhang_reward', '老张似乎有什么东西要作为奖赏给你，去 316 看看吧');
+            setObjective('老张似乎有什么东西要作为奖赏给你，去 316 看看吧');
+            say('隔间门「咔哒」一声开了，老张冲你挤了挤眼：<br>「够意思！你先回 316，我给你拿个好东西。」', 6400);
+            w.state = 'toiletBack'; w.dir = -1; w.idx = w.pts.length - 1;
+          }
+          continue;
+        }
+        // 玩家走近三楼男厕门口或进入男厕时，听到老张求助
+        if (!w.called && player.pos.x > 4.8 && player.pos.x < 8.4 && player.pos.z > 1.2 && player.pos.z < 6.8) {
+          w.called = true;
+          say('男厕 2 号隔间里传出老张有气无力的声音：<br>「……04？是你吗！群里喊送纸没人回，帮我拿点纸！」', 5600);
+        }
+        if (w.t <= 0) {
+          state.zhangToilet = 'none';
+          w.state = 'toiletBack'; w.dir = -1; w.idx = w.pts.length - 1;
+        }
+        continue;
+      }
+      // walk / toiletGo / toiletBack：沿路径移动
+      const tgt = w.pts[w.idx];
+      const dx = tgt.x - w.walkG.position.x, dz = tgt.z - w.walkG.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 0.08) {
+        if (w.state === 'toiletGo' && w.idx === w.pts.length - 1) {
+          w.state = 'toiletWait'; w.t = 150;
+          state.zhangToilet = 'waiting';
+          if (w.key === 'zhang') sendZhangPaperMsg();
+          w.walkG.rotation.y = Math.PI;
+          if (world.toggleDoor) {
+            w.walkG.getWorldPosition(doorTmpV);
+            for (const r of world.interacts) {
+              const dr = r.door;
+              if (!dr || !dr.stall || !dr.open || dr.anim) continue;
+              dr.leaf.getWorldPosition(w._doorV || (w._doorV = new THREE.Vector3()));
+              if (w._doorV.distanceToSquared(doorTmpV) < 0.64) world.toggleDoor(dr);
+            }
+          }
+          continue;
+        }
+        w.idx += w.dir;
+        if (w.idx >= w.pts.length) { w.idx = w.pts.length - 1; w.dir = -1; continue; }
+        if (w.idx < 0) {
+          // 回到家，坐下 / 站定
+          if (w.key === 'zhang' && state.zhangToilet === 'returning') state.zhangToilet = 'done';
+          w.state = 'idle'; w.t = 24 + Math.random() * 36;
+          w.walkG.position.set(w.home.x, 0, w.home.z);
+          w.walkG.rotation.y = w.home.ry;
+          if (w.key === 'zhang' && world.setZhangWalk) world.setZhangWalk(false);
+          if (w.idleG !== w.walkG) {
+            w.idleG.visible = true; w.walkG.visible = false;
+            if (w.col) { w.col.minX = 1e9; w.col.maxX = -1e9; w.col.minZ = 1e9; w.col.maxZ = -1e9; }
+          } else if (w.col) {
+            // 张赫伦：人和碰撞盒都停在家里
+            wbWriteCol(w);
+          }
+          continue;
+        }
+        continue;
+      }
+      // NPC 走近关闭的门（含隔间门）时自动推开
+      if (world.toggleDoor) {
+        if (!w._wp) w._wp = new THREE.Vector3();
+        w.walkG.getWorldPosition(w._wp);
+        for (const r of world.interacts) {
+          const dr = r.door;
+          if (!dr || dr.open || dr.locked || dr.anim) continue;
+          dr.leaf.getWorldPosition(doorTmpV);
+          if (Math.abs(doorTmpV.y - w._wp.y) > 1.8) continue;
+          const ddx = doorTmpV.x - w._wp.x, ddz = doorTmpV.z - w._wp.z;
+          if (ddx * ddx + ddz * ddz < 1.0) world.toggleDoor(dr);
+        }
+      }
+      const step = Math.min(d, w.speed * dt);
+      w.walkG.position.x += dx / d * step;
+      w.walkG.position.z += dz / d * step;
+      w.walkG.rotation.y = Math.atan2(dx, dz);
+      wbWriteCol(w);
+    }
+  }
+
   function updateTriggers() {
     for (const tg of world.triggers) {
       if (tg.done) continue;
@@ -1876,11 +2422,18 @@
         checkEnd();
       }
       updateDoors(dt);
+      if (world.tickRigs) world.tickRigs(dt);
       updateLamps(dt);
       updatePatrols(dt);
+      updateWalkabouts(dt);
       updateShadow(dt);
       updateGrab(dt);
       updateAmbient(dt);
+    } else if (mode === 'cutscene') {
+      updateCutscene(dt);
+      updateDoors(dt);
+      if (world.tickRigs) world.tickRigs(dt);
+      updateLamps(dt);
     } else if (mode === 'menu' || mode === 'paused') {
       // 静止视角，只更新灯
       updateLamps(dt);
@@ -1908,6 +2461,7 @@
     Sfx.init();
     applyAudioSettings();
     Sfx.startAmbient();
+    Sfx.startMusic();
     ui.start.classList.add('hidden');
     ui.hud.classList.remove('gone');
     mode = 'playing';
@@ -1938,7 +2492,59 @@
     }
   }
 
-  document.getElementById('btnStart').addEventListener('click', startGame);
+  /* ---------------- 片头动画：点开始后播放，长按空格 / 屏幕 3 秒跳过 ---------------- */
+  const introEl = document.getElementById('intro');
+  const introVid = document.getElementById('introVid');
+  const introBar = document.getElementById('introBar');
+  let introActive = false, introTimer = null, introRaf = 0, introT0 = 0;
+
+  function playIntro() {
+    Sfx.init();
+    introActive = true;
+    mode = 'intro';
+    introEl.classList.remove('fadeout');
+    introEl.classList.remove('hidden');
+    introVid.muted = true;
+    introVid.currentTime = 0;
+    introVid.onended = finishIntro;
+    introVid.onerror = function () { setTimeout(finishIntro, 400); };
+    const p = introVid.play();
+    if (p && p.catch) p.catch(function () { });
+  }
+  function finishIntro() {
+    if (!introActive) return;
+    introActive = false;
+    cancelIntroHold();
+    introVid.onended = null; introVid.onerror = null;
+    startGame();
+    // 视频末帧已淡入到与 210 开场一致的 3D 画面，再交叉淡出到实时游戏画面
+    introEl.classList.add('fadeout');
+    setTimeout(function () {
+      try { introVid.pause(); } catch (e) { }
+      introEl.classList.add('hidden');
+      introEl.classList.remove('fadeout');
+    }, 600);
+  }
+  function startIntroHold() {
+    if (!introActive || introTimer) return;
+    introT0 = performance.now();
+    introTimer = setTimeout(finishIntro, 3000);
+    (function tick() {
+      if (!introTimer) return;
+      introBar.style.width = Math.min(100, (performance.now() - introT0) / 30) + '%';
+      introRaf = requestAnimationFrame(tick);
+    })();
+  }
+  function cancelIntroHold() {
+    if (introTimer) { clearTimeout(introTimer); introTimer = null; }
+    if (introRaf) { cancelAnimationFrame(introRaf); introRaf = 0; }
+    introBar.style.width = '0%';
+  }
+  introEl.addEventListener('pointerdown', function (e) { e.preventDefault(); startIntroHold(); });
+  window.addEventListener('pointerup', cancelIntroHold);
+  window.addEventListener('pointercancel', cancelIntroHold);
+
+  document.getElementById('btnStart').addEventListener('click', playIntro);
   document.getElementById('btnAgain').addEventListener('click', () => location.reload());
 
   /* ---------------- 暂停 / 设置 ---------------- */
@@ -2055,6 +2661,11 @@
     talkZhang: talkZhang,
     makeCoffee: makeCoffee,
     takeChopsticks: takeChopsticks,
+    takeIPad: takeIPad,
+    openIPad: openIPad,
+    takePaper: takePaper,
+    startIPadCutscene: startIPadCutscene,
+    notifyWechatPaper: notifyWechatPaper,
     takePhone: takePhone,
     readZhangScreen: readZhangScreen,
     openPhone: openPhone,

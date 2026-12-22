@@ -12,13 +12,15 @@
 window.World = (function () {
   const WALL_H = 3.4, T = 0.22;
 
-  const BX1 = -48.4, BX2 = 14, CZ1 = -1.4, CZ2 = 1.4;
+  const BX1 = -48.4, BX2 = 24.4, CZ1 = -1.4, CZ2 = 1.4;   // 走廊东端过楼梯后再延长一截（316 长方形，在楼梯后面）
   const RX1 = -10.8, RX2 = 0.2, RZ1 = -10.6, RZ2 = -1.4;
   const SX1 = 8.1, SX2 = 14, SZ1 = 1.4, SZ2 = 7.4;      // 东楼梯间（加宽）
   const SB2 = 8.6;                                        // 走廊南侧房间的进深（z 1.4~8.6）
   const SW1 = -42.9, SW2 = -36.7;                          // 西楼梯间（加宽，走廊尽头）
 
   let scene, G, M, CUR;
+  let zhangRig = null;
+  let rewardIPadG = null, rewardIPadRec = null;
   const STATE = { floors: {} };
 
   /* ---------------- 材质 ---------------- */
@@ -535,7 +537,7 @@ window.World = (function () {
     }
 
     // 走廊灯
-    for (let lx = X1 + 3; lx <= X2 - 3; lx += 7.2) tube(lx, 2.86, 0, { w: 1.1, on: false, flick: 0.15 });
+    for (let lx = X1 + 3; lx <= X2 - 1.5; lx += 7.2) tube(lx, 2.86, 0, { w: 1.1, on: false, flick: 0.15 });
 
 
     // 安全出口灯
@@ -733,7 +735,7 @@ window.World = (function () {
     wall(BX1, CZ1, BX1, CZ2);
     wall(BX2, CZ1, BX2, CZ2);
 
-    for (let lx = BX1 + 3; lx <= BX2 - 3; lx += 7.2) tube(lx, 2.86, 0, { w: 1.1, on: false, flick: 0.15 });
+    for (let lx = BX1 + 3; lx <= BX2 - 1.5; lx += 7.2) tube(lx, 2.86, 0, { w: 1.1, on: false, flick: 0.15 });
     for (const ex of [-8.0, 6.0]) {
       const sg = flat('安全出口', 0.78, 0.3);
       sg.position.set(ex, 2.62, -0.5); add(sg);
@@ -868,7 +870,7 @@ window.World = (function () {
     const putPlate = function (px) {
       box(0.82, 0.42, 0.04, px, 2.86, pz, M.dark, { uv: false, cast: false });
       const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.74, 0.34),
-        new THREE.MeshBasicMaterial({ map: TEX.plate(o.plateNm || o.nm, o.plateMajor || o.major || '计算机网络技术') }));
+        new THREE.MeshBasicMaterial({ map: TEX.plate(o.nm, o.major || '计算机网络技术') }));
       plate.position.set(px, 2.86, pz + (o.side === 's' ? -0.03 : 0.03));
       if (o.side === 's') plate.rotation.y = Math.PI;
       add(plate);
@@ -877,208 +879,423 @@ window.World = (function () {
     putPlate(x1 + 0.7);      // 后门正上方
   }
 
-  /* ---------------- 一间厕所：进门正对镜子洗手台，左手 6 个隔间（隔间门可开） ---------------- */
-  function toiletRoom(x1, x2, zDoor, zBack, label, key, male) {
+  /* ---------------- 一间厕所（按 316 楼男厕实景 1:1：东侧蹲坑隔间 / 西侧长条不锈钢小便池 / 进门洗手台） ---------------- */
+  function toiletRoom(x1, x2, zDoor, zBack, label, key) {
     const dir = zBack > zDoor ? 1 : -1;
-    const zA = Math.min(zDoor, zBack), zB = Math.max(zDoor, zBack);
+    const depth = Math.abs(zBack - zDoor);
+    const Z = function (d) { return zDoor + dir * d; };
+    const isMale = (key === 'wc0' || key === 'wc3a');
     const cx0 = (x1 + x2) / 2;
 
-    // 暗红地砖（比楼板高 1cm，避免闪面）
-    slab(x1 + 0.02, zA + 0.02, x2 - 0.02, zB - 0.02, M.tileRed, 0.012);
+    const granite = new THREE.MeshStandardMaterial({ color: 0x1c1e20, roughness: 0.26, metalness: 0.1 });
+    const lam = new THREE.MeshStandardMaterial({ color: 0xbfae8f, roughness: 0.68 });
+    const railAlu = new THREE.MeshStandardMaterial({ color: 0xd4d9dc, roughness: 0.35, metalness: 0.45 });
+    const frost = new THREE.MeshStandardMaterial({ color: 0x9ec2d6, roughness: 0.55, emissive: 0x2c4454, emissiveIntensity: 0.55, side: THREE.DoubleSide });
+    const redKnob = new THREE.MeshStandardMaterial({ color: 0xb82820, roughness: 0.42 });
+    const pvc = new THREE.MeshStandardMaterial({ color: 0xe4e6e2, roughness: 0.45 });
+    const ragBlue = new THREE.MeshStandardMaterial({ color: 0x2c4a68, roughness: 0.9, side: THREE.DoubleSide });
 
-    /* ---- 隔间带：贴 x1 那面墙，门朝走道 ---- */
-    const sw = 1.22;                                   // 隔间进深（x）
-    const sx2 = x1 + sw;                               // 隔间前脸
-    const stallD = 0.95;                               // 每间宽（z）
-    const nStall = 6;
-    const z0 = zDoor + dir * 1.6;                      // 让开进门那扇门
-    const midX = x1 + sw / 2;
-
-    // 隔板（0..6 共 7 块）
-    for (let i = 0; i <= nStall; i++) {
-      const z = z0 + dir * i * stallD;
-      box(sw, 1.95, 0.05, midX, 0.98, z, M.partition, { uv: false, collide: true });
-      // 隔板顶上的不锈钢压条
-      box(sw, 0.03, 0.06, midX, 1.96, z, M.metalLight, { uv: false, cast: false });
+    function cyl(rt, rb, h, mat, x, y, z, seg) {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg || 12), mat);
+      m.position.set(x, y, z); m.castShadow = true; add(m); return m;
+    }
+    function cylX(r, len, mat, x, y, z) {
+      const m = cyl(r, r, len, mat, x, y, z, 10); m.rotation.z = Math.PI / 2; return m;
+    }
+    function cylZ(r, len, mat, x, y, z) {
+      const m = cyl(r, r, len, mat, x, y, z, 10); m.rotation.x = Math.PI / 2; return m;
+    }
+    function texPlane(w, h, mat, x, y, z, ry) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+      m.position.set(x, y, z); if (ry) m.rotation.y = ry; add(m); return m;
+    }
+    function posterTex(title, sub, bg, fg, accent) {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 320;
+      const x2d = c.getContext('2d');
+      x2d.fillStyle = bg; x2d.fillRect(0, 0, 256, 320);
+      x2d.fillStyle = accent; x2d.fillRect(0, 0, 256, 64);
+      x2d.fillStyle = fg; x2d.textAlign = 'center';
+      x2d.font = 'bold 32px "Microsoft YaHei", sans-serif'; x2d.fillText(title, 128, 44);
+      x2d.font = '18px "Microsoft YaHei", sans-serif';
+      const lines = sub.split('\n');
+      for (let i = 0; i < lines.length; i++) x2d.fillText(lines[i], 128, 108 + i * 34);
+      x2d.strokeStyle = accent; x2d.lineWidth = 3; x2d.strokeRect(6, 6, 244, 308);
+      const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+      return new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide });
+    }
+    function noSmokingTex() {
+      const c = document.createElement('canvas'); c.width = 320; c.height = 220;
+      const g = c.getContext('2d');
+      g.fillStyle = '#f4f4f2'; g.fillRect(0, 0, 320, 220);
+      g.strokeStyle = '#c02020'; g.lineWidth = 12;
+      g.beginPath(); g.arc(76, 104, 52, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = '#222';
+      g.fillRect(44, 100, 62, 12); g.fillRect(44, 100, 10, 12);
+      g.strokeStyle = '#555'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(82, 96); g.quadraticCurveTo(92, 78, 80, 68); g.stroke();
+      g.strokeStyle = '#c02020'; g.lineWidth = 12;
+      g.beginPath(); g.moveTo(40, 140); g.lineTo(112, 68); g.stroke();
+      g.fillStyle = '#b01818'; g.textAlign = 'left';
+      g.font = 'bold 32px "Microsoft YaHei", sans-serif'; g.fillText('禁止吸烟', 144, 66);
+      g.font = 'bold 19px Arial, sans-serif'; g.fillText('NO SMOKING', 144, 96);
+      g.fillStyle = '#333'; g.font = '14px "Microsoft YaHei", sans-serif';
+      g.fillText('违者罚款 · 投诉电话 12345', 144, 134);
+      g.fillText('吸烟热线 12320', 144, 158);
+      const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+      return new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide });
     }
 
+    // 米黄色墙面瓷砖（照片同款通铺瓷砖）
+    const wallTileMat = (function () {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+      const g = c.getContext('2d');
+      g.fillStyle = '#c8bfa9'; g.fillRect(0, 0, 256, 256);
+      for (let r = 0; r < 4; r++) {
+        for (let col = -1; col < 3; col++) {
+          const ox = col * 128 + (r % 2 ? 64 : 0);
+          const shade = 214 + ((r * 7 + col * 13) % 9) - 4;
+          g.fillStyle = 'rgb(' + shade + ',' + (shade - 5) + ',' + (shade - 20) + ')';
+          g.fillRect(ox + 2, r * 64 + 2, 124, 60);
+          g.fillStyle = 'rgba(255,255,255,0.18)';
+          g.fillRect(ox + 4, r * 64 + 4, 120, 3);
+        }
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.encoding = THREE.sRGBEncoding;
+      return new THREE.MeshStandardMaterial({ map: t, roughness: 0.32, metalness: 0.02, side: THREE.DoubleSide });
+    })();
+    function tileWall(w, h, x, y, z, ry, repX, repY) {
+      const m = wallTileMat.clone();
+      m.map = wallTileMat.map.clone();
+      m.map.repeat.set(repX || Math.max(1, w / 1.2), repY || Math.max(1, h / 1.2));
+      m.map.needsUpdate = true;
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
+      mesh.position.set(x, y, z); if (ry) mesh.rotation.y = ry;
+      mesh.receiveShadow = true; add(mesh); return mesh;
+    }
+    tileWall(depth - 0.1, 2.86, x1 + 0.13, 1.44, (zDoor + zBack) / 2, Math.PI / 2, depth / 1.2, 2.3);
+    tileWall(depth - 0.1, 2.86, x2 - 0.13, 1.44, (zDoor + zBack) / 2, -Math.PI / 2, depth / 1.2, 2.3);
+    tileWall(x2 - x1 - 0.1, 2.86, cx0, 1.44, zBack - dir * 0.13, dir > 0 ? Math.PI : 0, 2.6, 2.3);
+    const dzA = 6.6 - x1 - 0.55, dzB = x2 - (6.6 + 0.55);
+    const doorRy = dir > 0 ? 0 : Math.PI;
+    tileWall(dzA, 2.86, x1 + dzA / 2, 1.44, zDoor + dir * 0.13, doorRy, dzA / 1.2, 2.3);
+    tileWall(dzB, 2.86, x2 - dzB / 2, 1.44, zDoor + dir * 0.13, doorRy, dzB / 1.2, 2.3);
+    tileWall(1.1, 0.65, 6.6, 2.575, zDoor + dir * 0.13, doorRy, 1, 0.5);
+    // 暗红棕色地砖（比楼板高 1cm，避免闪面）
+    slab(x1 + 0.02, Math.min(zDoor, zBack) + 0.02, x2 - 0.02, Math.max(zDoor, zBack) - 0.02, M.tileRed, 0.012);
+
+    /* ============ 1. 进门洗手台（西墙近走廊门口：黑大理石 + 椭圆台下盆 + 镜柜 + 小厨宝） ============ */
+    const vz = Z(0.88);
+    box(0.56, 0.045, 1.25, x1 + 0.30, 0.845, vz, granite, { unit: 0.5, collide: true });
+    box(0.035, 0.10, 1.25, x1 + 0.035, 0.915, vz, granite, { uv: false, cast: false });
+    // 白色椭圆台下盆
+    const basinRim = cyl(0.20, 0.18, 0.022, M.porcelain, x1 + 0.31, 0.865, vz, 28);
+    basinRim.scale.z = 1.42;
+    const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.18, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: 0xf6f6f4, roughness: 0.2, side: THREE.BackSide }));
+    bowl.scale.set(1, 0.55, 1.42); bowl.position.set(x1 + 0.31, 0.865, vz); add(bowl);
+    const drain = cyl(0.022, 0.022, 0.004, M.metalLight, x1 + 0.31, 0.845, vz, 12);
+    // 单把镀铬龙头
+    cyl(0.024, 0.028, 0.025, M.metalLight, x1 + 0.12, 0.88, vz);
+    cyl(0.015, 0.015, 0.19, M.metalLight, x1 + 0.12, 0.975, vz);
+    cylX(0.013, 0.18, M.metalLight, x1 + 0.20, 1.06, vz);
+    cyl(0.011, 0.011, 0.03, M.metalLight, x1 + 0.285, 1.045, vz);
+    const lever = box(0.09, 0.012, 0.024, x1 + 0.12, 1.08, vz, M.metalLight, { uv: false });
+    lever.rotation.z = -0.25;
+    // 大镜子（挂西墙，朝东）
+    const mirMat = M.mirror.clone(); mirMat.side = THREE.DoubleSide;
+    box(0.025, 0.86, 1.20, x1 + 0.125, 1.58, vz, M.dark, { uv: false, cast: false });
+    texPlane(1.15, 0.81, mirMat, x1 + 0.142, 1.58, vz, Math.PI / 2);
+    // 台面：红色洗手液 + 小瓶 + 蓝抹布
+    cyl(0.035, 0.035, 0.13, redKnob, x1 + 0.43, 0.935, Z(0.40));
+    cyl(0.010, 0.010, 0.03, M.black, x1 + 0.43, 1.015, Z(0.40));
+    cylX(0.008, 0.05, M.black, x1 + 0.455, 1.025, Z(0.40));
+    cyl(0.030, 0.030, 0.10, pvc, x1 + 0.45, 0.92, Z(0.54));
+    const cloth = box(0.20, 0.012, 0.13, x1 + 0.37, 0.875, Z(0.27), new THREE.MeshStandardMaterial({ color: 0x1b30b8, roughness: 0.9 }), { uv: false });
+    cloth.rotation.y = 0.18;
+    // maxesine 擦手纸盒 + 顶上纸巾包
+    box(0.13, 0.32, 0.28, x1 + 0.145, 1.56, Z(0.28), M.white, { uv: false });
+    box(0.008, 0.11, 0.02, x1 + 0.214, 1.53, Z(0.28), M.dark, { uv: false, cast: false });
+    box(0.10, 0.04, 0.30, x1 + 0.145, 1.74, Z(0.28), new THREE.MeshStandardMaterial({ color: 0xd6ebe1, roughness: 0.8 }), { uv: false });
+    // 台下：黑色垃圾桶（黑袋+废纸团）+ A.O.史密斯小厨宝 + 下水管 + 插座
+    const binM = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.135, 0.40, 14, 1, true),
+      new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.7, side: THREE.DoubleSide }));
+    binM.position.set(x1 + 0.28, 0.21, Z(0.32)); add(binM);
+    const bagRim = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.022, 6, 14),
+      new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.4 }));
+    bagRim.rotation.x = Math.PI / 2; bagRim.position.set(x1 + 0.28, 0.405, Z(0.32)); add(bagRim);
+    for (let k = 0; k < 3; k++) {
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.042, 6, 5), k === 1 ? M.paperOld : M.white);
+      ball.position.set(x1 + 0.24 + k * 0.04, 0.39 + (k % 2) * 0.02, Z(0.30 + k * 0.03)); add(ball);
+    }
+    box(0.22, 0.30, 0.30, x1 + 0.25, 0.16, Z(1.18), M.cream, { unit: 0.4 });
+    box(0.012, 0.24, 0.22, x1 + 0.365, 0.16, Z(1.18), new THREE.MeshStandardMaterial({ color: 0x2a4d9b, roughness: 0.5 }), { uv: false, cast: false });
+    cylX(0.035, 0.015, M.white, x1 + 0.375, 0.13, Z(1.18));
+    box(0.18, 0.015, 0.14, x1 + 0.25, 0.318, Z(1.15), new THREE.MeshStandardMaterial({ color: 0x2e5c3a, roughness: 0.9 }), { uv: false });
+    cyl(0.020, 0.020, 0.34, pvc, x1 + 0.16, 0.50, Z(1.05));
+    box(0.025, 0.08, 0.08, x1 + 0.018, 0.42, Z(1.42), M.white, { uv: false, cast: false });
+
+    plain({
+      obj: bowl, range: 2.0,
+      prompt: function () { return '洗手'; },
+      use: function () {
+        if (Sfx.flush) Sfx.flush();
+        G.say('你挤了点红色洗手液，用冷水冲了冲手。<br>冰凉的水让你清醒了一点。', 3600);
+      }
+    });
+
+    // 洗手池靠门口的墙上：挂墙卷纸（3F 男厕送纸支线取纸点）
+    if (key === 'wc3a') {
+      const rollG = new THREE.Group();
+      rollG.position.set(x1 + 0.58, 1.12, Z(0.18)); add(rollG);
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 0.024), M.white);
+      plate.position.set(0, 0.03, dir * -0.035); rollG.add(plate);
+      const spindle = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.17, 10), M.metalLight);
+      spindle.rotation.z = Math.PI / 2; rollG.add(spindle);
+      const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.112, 20), M.white);
+      roll.rotation.z = Math.PI / 2; roll.castShadow = true; rollG.add(roll);
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.116, 12), M.paperOld);
+      core.rotation.z = Math.PI / 2; rollG.add(core);
+      const flap = new THREE.Mesh(new THREE.PlaneGeometry(0.106, 0.095),
+        new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.95, side: THREE.DoubleSide }));
+      flap.position.set(0, -0.065, dir * 0.048); rollG.add(flap);
+      plain({
+        obj: rollG, range: 2.2,
+        prompt: function () { return G.state.paper > 0 ? null : '扯点卷纸（洗手池旁靠门口的墙）'; },
+        use: function () { G.takePaper('roll', rollG); }
+      });
+    }
+
+    /* ============ 2. 蹲坑隔间（东墙、靠楼梯一侧） ============ */
+    const stallD = 1.02, sx = x2 - stallD;
+    const sw = 1.25, z0d = 2.05;
+    const nStall = Math.max(3, Math.floor((depth - 3.2) / sw));
+    const stallMid = sx + stallD / 2;
+
+    for (let i = 0; i <= nStall; i++) {
+      const zp = Z(z0d + i * sw);
+      box(stallD, 1.82, 0.045, stallMid, 1.06, zp, lam, { uv: false, collide: true });
+      box(stallD + 0.02, 0.03, 0.06, stallMid, 1.985, zp, M.metalLight, { uv: false, cast: false });
+      cyl(0.026, 0.032, 0.15, M.metalLight, sx + 0.02, 0.075, zp, 10);
+      cyl(0.046, 0.046, 0.012, M.metalLight, sx + 0.02, 0.018, zp, 10);
+    }
+    // 顶部贯通不锈钢横杆
+    box(0.08, 0.055, nStall * sw + 0.08, sx - 0.01, 2.06, Z(z0d + nStall * sw / 2), railAlu, { uv: false, cast: false });
+
+    const stallDoors = [];
     for (let i = 0; i < nStall; i++) {
-      const zP = z0 + dir * i * stallD;                // 这一间靠门那侧的隔板
-      const zc = zP + dir * stallD / 2;
+      const zH = Z(z0d + i * sw + 0.25);
+      const zc = Z(z0d + (i + 0.5) * sw);
 
-      /* 隔间门：铰链在 zP 那侧，向隔间里开 */
+      // 隔间门（向隔间内推开）
       const pivot = new THREE.Group();
-      pivot.position.set(sx2 - 0.03, 0, zP + dir * 0.075);
-      add(pivot);
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.035, 1.84, 0.78), M.partition);
-      panel.position.set(0, 0.95, dir * 0.39);
-      panel.castShadow = true;
-      pivot.add(panel);
-      // 门锁 / 把手
-      const hd = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.09, 8), M.metalLight);
-      hd.rotation.x = Math.PI / 2;
-      hd.position.set(0.045, 1.02, dir * 0.60);
-      pivot.add(hd);
-      // 门板上的小铭牌（隔间号）
-      const no = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 0.07),
-        new THREE.MeshBasicMaterial({ map: TEX.numPlate(String(i + 1)) }));
-      no.position.set(0.025, 1.55, dir * 0.39);
-      no.rotation.y = Math.PI / 2;
-      pivot.add(no);
+      pivot.position.set(sx + 0.01, 0, zH); add(pivot);
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.032, 1.78, 0.74), lam);
+      panel.position.set(0, 1.05, dir * 0.37);
+      panel.castShadow = true; pivot.add(panel);
+      for (const hy of [0.55, 1.55]) {
+        const hg = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.07, 8), M.metalLight);
+        hg.position.set(0, hy, 0); pivot.add(hg);
+      }
+      // 外侧插销 + 内侧旋钮/拉手 + 内侧挂钩
+      const bolt = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.05, 0.10), M.metalLight);
+      bolt.position.set(-0.025, 1.05, dir * 0.60); pivot.add(bolt);
+      const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.05, 8), M.metalLight);
+      knob.rotation.z = Math.PI / 2; knob.position.set(0.035, 1.02, dir * 0.62); pivot.add(knob);
+      const hook = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.02), M.metalLight);
+      hook.position.set(0.03, 1.66, dir * 0.52); pivot.add(hook);
+      const no = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 0.08),
+        new THREE.MeshBasicMaterial({ map: TEX.numPlate(String(i + 1)), side: THREE.DoubleSide }));
+      no.position.set(-0.02, 1.58, dir * 0.37); no.rotation.y = -Math.PI / 2; pivot.add(no);
 
-      const zc0 = Math.min(zP + dir * 0.075, zP + dir * 0.855);
+      const za = zH, zb = zH + dir * 0.74;
       const col = {
-        minX: sx2 - 0.07, maxX: sx2 + 0.02,
-        minZ: zc0, maxZ: zc0 + 0.78, off: false
+        minX: sx - 0.04, maxX: sx + 0.05,
+        minZ: Math.min(za, zb), maxZ: Math.max(za, zb) + 0.02, off: false
       };
       CUR.colliders.push(col);
       const d = {
         leaf: pivot, col, open: false, locked: false,
-        baseRy: 0, swing: -dir * 1.25, label: label + ' 隔间 ' + (i + 1)
+        baseRy: 0, swing: dir * 1.32, label: label + ' ' + (i + 1) + ' 号隔间', stall: true
       };
       CUR.doors.push(d);
+      stallDoors.push(d);
       CUR.interacts.push({
-        obj: panel, range: 2.0, door: d,
-        prompt: function () { return (d.open ? '关上 · ' : '打开 · ') + d.label; },
+        obj: panel, range: 2.1, door: d,
+        prompt: function () { return (d.open ? '关上 · ' : '推开 · ') + d.label; },
         use: function () { toggleDoor(d); }
       });
 
-      /* 蹲便器 */
-      box(0.46, 0.15, 0.62, midX + 0.06, 0.085, zc, M.porcelain, { unit: 0.4 });
-      const hole = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.24),
-        new THREE.MeshBasicMaterial({ color: 0x0e0e0e }));
-      hole.rotation.x = -Math.PI / 2;
-      hole.position.set(midX + 0.06, 0.163, zc + dir * 0.05);
-      add(hole);
-      // 冲水管 + 阀门
-      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.62, 6), M.metalLight);
-      pipe.position.set(x1 + 0.12, 0.72, zc);
-      add(pipe);
-      box(0.06, 0.05, 0.06, x1 + 0.12, 1.02, zc, M.metalLight, { uv: false });
-      // 纸篓（隔一个放一个）
-      if (i % 2 === 0) {
-        const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.13, 0.34, 10), M.dark);
-        bin.position.set(x1 + 0.95, 0.17, zc + dir * 0.28);
-        add(bin);
+      /* 陶瓷蹲便器（带防滑纹 + 排污口） */
+      const px = x2 - 0.52;
+      box(0.60, 0.035, 0.74, px, 0.03, zc, M.porcelain, { uv: false });
+      const pan = new THREE.Mesh(new THREE.SphereGeometry(0.24, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), M.porcelain);
+      pan.scale.set(0.72, 0.24, 1.25); pan.position.set(px, 0.04, zc); add(pan);
+      const inner = new THREE.Mesh(new THREE.SphereGeometry(0.16, 18, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+        new THREE.MeshStandardMaterial({ color: 0xe8e9e6, roughness: 0.25, side: THREE.BackSide }));
+      inner.scale.set(0.72, 0.38, 1.3); inner.position.set(px, 0.095, zc); add(inner);
+      const phole = new THREE.Mesh(new THREE.CircleGeometry(0.046, 14),
+        new THREE.MeshBasicMaterial({ color: 0x101214, side: THREE.DoubleSide }));
+      phole.rotation.x = -Math.PI / 2; phole.position.set(px, 0.088, zc - dir * 0.17); add(phole);
+      for (const fx of [px - 0.22, px + 0.22]) {
+        for (let r = 0; r < 5; r++) {
+          box(0.10, 0.008, 0.024, fx, 0.085, zc - 0.16 + r * 0.08, M.porcelain, { uv: false, cast: false });
+        }
+      }
+
+      /* 明装镀铬冲水阀（竖管 + 阀体 + 手柄） */
+      const vx = x2 - 0.09, vzz = zc - dir * 0.20;
+      cylZ(0.045, 0.02, M.metalLight, vx + 0.03, 1.12, vzz);
+      cylX(0.024, 0.10, M.metalLight, vx, 1.12, vzz);
+      cyl(0.018, 0.018, 0.92, M.metalLight, vx - 0.03, 0.64, vzz);
+      cylZ(0.008, 0.14, M.metalLight, vx - 0.03, 1.12, vzz + dir * 0.08);
+
+      if (i < nStall - 1) {
+        // 普通隔间：白色镂空纸篓（套黑袋）
+        const bx = x2 - 0.82, bz = zc + dir * 0.34;
+        cyl(0.12, 0.10, 0.28, new THREE.MeshStandardMaterial({ color: 0xe6e4de, roughness: 0.8 }), bx, 0.15, bz, 14);
+        cyl(0.115, 0.10, 0.26, M.dark, bx, 0.16, bz, 14);
+      }
+
+      plain({
+        obj: pan, range: 1.9,
+        prompt: function () { return '上厕所'; },
+        use: function () {
+          if (Sfx.flush) Sfx.flush();
+          G.say('你进了 ' + (i + 1) + ' 号隔间方便了一下。<br>扳下冲水阀，哗——', 3600);
+        }
+      });
+
+      /* 最里面一间：清洁工具间（黑方桶 + 黄边蓝桶 + 扫帚簸箕 + 拖把） */
+      if (i === nStall - 1) {
+        const kx = x2 - 0.34, kz = zc - dir * 0.25;
+        const kb = box(0.34, 0.42, 0.32, kx, 0.23, kz, M.black, { uv: false, collide: true });
+        box(0.30, 0.03, 0.28, kx, 0.435, kz, M.dark, { uv: false, cast: false });
+        const tongs = cyl(0.008, 0.008, 0.55, M.woodDark, kx - 0.05, 0.65, kz, 6);
+        tongs.rotation.z = 0.18;
+        // 黄边蓝桶
+        const bucket = cyl(0.14, 0.11, 0.27, new THREE.MeshStandardMaterial({ color: 0x3a6ea8, roughness: 0.55 }), x2 - 0.22, 0.145, zc + dir * 0.40, 16);
+        const brim = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.016, 6, 16),
+          new THREE.MeshStandardMaterial({ color: 0xe8c53a, roughness: 0.5 }));
+        brim.rotation.x = Math.PI / 2; brim.position.set(x2 - 0.22, 0.28, zc + dir * 0.40); add(brim);
+        // 红色皮搋子 + 扫帚 + 簸箕
+        const plunger = cyl(0.008, 0.008, 0.55, M.woodDark, sx + 0.14, 0.35, zc + dir * 0.35, 6);
+        plunger.rotation.x = -0.2;
+        cyl(0.06, 0.02, 0.08, redKnob, sx + 0.14, 0.05, zc + dir * 0.40, 10);
+        const broom = cyl(0.012, 0.012, 1.25, M.woodDark, sx + 0.22, 0.68, zc + dir * 0.38, 6);
+        broom.rotation.x = -0.16;
+        box(0.24, 0.06, 0.06, sx + 0.22, 0.06, zc + dir * 0.48, M.blueLight, { uv: false });
+        box(0.26, 0.16, 0.03, sx + 0.42, 0.09, zc + dir * 0.42, M.blueLight, { uv: false });
       }
     }
 
-    /* ---- 洗手台 + 镜子：正对门，贴后墙 ---- */
-    const wz = zBack - dir * 0.34;
-    box(x2 - x1 - 0.5, 0.12, 0.58, cx0, 0.82, wz, M.white, { unit: 0.6, collide: true });
-    box(x2 - x1 - 0.56, 0.72, 0.5, cx0, 0.39, wz, M.partition, { uv: false });
-    const nBasin = 3;
-    for (let i = 0; i < nBasin; i++) {
-      const bx = cx0 + (i - (nBasin - 1) / 2) * 0.78;
-      box(0.44, 0.12, 0.36, bx, 0.9, wz, M.porcelain, { unit: 0.3 });
-      const f = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.2, 6), M.metalLight);
-      f.position.set(bx, 1.0, wz - dir * 0.2);
-      add(f);
+    /* ============ 3. 入口墙面：大卷纸盒 + 禁止吸烟 + 纸短情长 + 清洁记录 ============ */
+    box(0.15, 0.36, 0.34, x2 - 0.155, 1.52, Z(0.85), M.white, { uv: false });
+    box(0.02, 0.10, 0.02, x2 - 0.16, 1.30, Z(0.85), M.paperOld, { uv: false, cast: false });
+    box(0.012, 0.12, 0.02, x2 - 0.234, 1.50, Z(0.85), M.dark, { uv: false, cast: false });
+    texPlane(0.48, 0.33, noSmokingTex(), x2 - 0.135, 1.98, Z(0.85), -Math.PI / 2);
+    texPlane(0.30, 0.40, posterTex('纸短情长', '节约用纸 传递文明\n\n上海市现代职业技术学校\n团委 · 学生会', '#cfe2ee', '#1f4e6e', '#3a7ca8'),
+      x2 - 0.135, 1.48, Z(1.42), -Math.PI / 2);
+    const logTex = (function () {
+      const c = document.createElement('canvas'); c.width = 180; c.height = 260;
+      const g = c.getContext('2d');
+      g.fillStyle = '#f2f1ec'; g.fillRect(0, 0, 180, 260);
+      g.strokeStyle = '#666'; g.lineWidth = 1;
+      for (let r = 0; r <= 12; r++) { g.beginPath(); g.moveTo(10, 36 + r * 17); g.lineTo(170, 36 + r * 17); g.stroke(); }
+      for (let col = 0; col <= 4; col++) { g.beginPath(); g.moveTo(10 + col * 40, 36); g.lineTo(10 + col * 40, 240); g.stroke(); }
+      g.fillStyle = '#222'; g.textAlign = 'center'; g.font = 'bold 13px "Microsoft YaHei", sans-serif';
+      g.fillText('卫生间清洁记录', 90, 22);
+      const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+      return new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide });
+    })();
+    texPlane(0.22, 0.32, logTex, x2 - 0.135, 1.48, Z(1.76), -Math.PI / 2);
+
+    /* ============ 4. 右侧（西墙）长条不锈钢小便池 ============ */
+    if (isMale) {
+      const uLen = depth - 3.35;
+      const uMid = Z(2.05 + uLen / 2);
+      box(0.44, 0.10, uLen + 0.08, x1 + 0.22, 0.05, uMid, M.tileRed, { unit: 0.5, collide: true });
+      box(0.30, 0.045, uLen, x1 + 0.24, 0.13, uMid, M.steel, { unit: 0.6 });
+      box(0.03, 0.96, uLen, x1 + 0.085, 0.55, uMid, M.steel, { unit: 0.6 });
+      const face = box(0.035, 0.88, uLen, x1 + 0.37, 0.56, uMid, M.steel, { unit: 0.6 });
+      face.rotation.z = -0.22;
+      box(0.34, 0.04, uLen, x1 + 0.24, 1.01, uMid, M.steel, { unit: 0.6 });
+      box(0.32, 0.88, 0.03, x1 + 0.18, 0.55, Z(2.05), M.steel, { uv: false });
+      box(0.32, 0.88, 0.03, x1 + 0.18, 0.55, Z(2.05 + uLen), M.steel, { uv: false });
+      // 红色手轮冲水阀
+      const nValve = uLen > 4.8 ? 3 : 2;
+      for (let v = 0; v < nValve; v++) {
+        const vz2 = Z(2.05 + uLen * (v + 1) / (nValve + 1));
+        cyl(0.028, 0.028, 0.11, new THREE.MeshStandardMaterial({ color: 0xc8cfc4, roughness: 0.5 }), x1 + 0.08, 1.075, vz2, 10);
+        cylX(0.012, 0.11, M.metalLight, x1 + 0.15, 1.075, vz2);
+        const wheel = cyl(0.036, 0.036, 0.015, redKnob, x1 + 0.215, 1.075, vz2, 14);
+        wheel.rotation.z = Math.PI / 2;
+      }
+      // 近端白色 PVC 存水弯
+      cyl(0.022, 0.022, 0.24, pvc, x1 + 0.26, 0.22, Z(2.20), 10);
+      cylX(0.022, 0.12, pvc, x1 + 0.20, 0.12, Z(2.20));
+
+      plain({
+        obj: face, range: 2.1,
+        prompt: function () { return '使用小便池 / 冲水'; },
+        use: function () {
+          if (Sfx.flush) Sfx.flush();
+          G.say('你对着不锈钢槽解决了一下，拧开红色手轮冲了水。', 3200);
+        }
+      });
     }
-    const mir = new THREE.Mesh(new THREE.PlaneGeometry(x2 - x1 - 0.72, 0.86), M.mirror);
-    mir.position.set(cx0, 1.62, zBack - dir * 0.12);
-    if (dir > 0) mir.rotation.y = Math.PI;
-    add(mir);
-    box(x2 - x1 - 0.6, 0.05, 0.06, cx0, 1.13, zBack - dir * 0.14, M.metalLight, { uv: false });
 
-    // 拖把池 / 垃圾桶
-    box(0.4, 0.55, 0.4, x2 - 0.35, 0.28, zDoor + dir * 0.75, M.porcelain, { unit: 0.4, collide: true });
-    const bin0 = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.4, 10), M.dark);
-    bin0.position.set(x2 - 0.35, 0.2, zDoor + dir * 1.6);
-    add(bin0);
+    /* ============ 5. 尽头墙：磨砂窗 + 白色拖把池 + 抹布拖把 + 排风口 ============ */
+    const wz = zBack - dir * 0.105;
+    box(1.06, 1.32, 0.06, x1 + 0.72, 1.82, wz, M.dark, { uv: false });
+    texPlane(0.46, 1.20, frost, x1 + 0.48, 1.82, wz - dir * 0.035, 0);
+    texPlane(0.46, 1.20, frost, x1 + 0.96, 1.82, wz - dir * 0.035, 0);
+    box(0.05, 1.22, 0.03, x1 + 0.72, 1.82, wz - dir * 0.045, M.dark, { uv: false, cast: false });
+    box(1.00, 0.04, 0.03, x1 + 0.72, 1.55, wz - dir * 0.045, M.dark, { uv: false, cast: false });
+    box(0.03, 0.12, 0.03, x1 + 0.78, 1.62, wz - dir * 0.06, M.metalLight, { uv: false, cast: false });
 
-    // 灯
-    for (const lz of [zDoor + dir * 2.6, zDoor + dir * 5.6]) {
-      tube(cx0 + 0.35, 2.8, lz, { w: 1.1, on: false, flick: 0.4 });
+    // 白色陶瓷拖把池
+    const mx = x1 + 0.68, mz = zBack - dir * 0.30;
+    box(0.32, 0.32, 0.28, mx, 0.16, mz, M.porcelain, { unit: 0.4 });
+    const mopSink = box(0.50, 0.26, 0.42, mx, 0.44, mz, M.porcelain, { unit: 0.4, collide: true });
+    box(0.40, 0.02, 0.32, mx, 0.545, mz, new THREE.MeshStandardMaterial({ color: 0x4c5a5e, roughness: 0.2 }), { uv: false, cast: false });
+    cyl(0.012, 0.012, 0.16, M.metalLight, mx, 0.70, zBack - dir * 0.08);
+    cylZ(0.011, 0.10, M.metalLight, mx, 0.77, zBack - dir * 0.13);
+    plain({
+      obj: mopSink, range: 2.0,
+      prompt: function () { return '洗拖把'; },
+      use: function () { G.say('拖把池里泡着脏水，角落靠着拖把和扫帚。', 3000); }
+    });
+
+    // 挂墙蓝抹布 + 海绵拖把 + 扫帚
+    texPlane(0.16, 0.34, ragBlue, x1 + 1.28, 1.66, zBack - dir * 0.10, 0);
+    const mopH = cyl(0.013, 0.013, 1.45, M.metalLight, x1 + 1.46, 0.78, zBack - dir * 0.16, 8);
+    mopH.rotation.x = dir * 0.10;
+    cyl(0.018, 0.018, 0.12, new THREE.MeshStandardMaterial({ color: 0xd06a28, roughness: 0.6 }), x1 + 1.46, 1.40, zBack - dir * 0.22, 8);
+    box(0.34, 0.06, 0.07, x1 + 1.46, 0.05, zBack - dir * 0.09, new THREE.MeshStandardMaterial({ color: 0x9a9da0, roughness: 0.9 }), { uv: false });
+    const brH = cyl(0.012, 0.012, 1.35, M.woodDark, x1 + 1.62, 0.72, zBack - dir * 0.15, 8);
+    brH.rotation.x = dir * 0.12;
+    box(0.20, 0.10, 0.05, x1 + 1.62, 0.08, zBack - dir * 0.06, redKnob, { uv: false });
+
+    // 排风口
+    box(0.32, 0.18, 0.025, cx0 + 0.35, 2.55, wz, new THREE.MeshStandardMaterial({ color: 0xcfd2ce, roughness: 0.7 }), { uv: false, cast: false });
+    for (let sl = 0; sl < 5; sl++) {
+      box(0.26, 0.012, 0.012, cx0 + 0.35, 2.49 + sl * 0.03, wz - dir * 0.016, M.dark, { uv: false, cast: false });
     }
 
-    /* ==================== 男厕特有设施 ==================== */
-    if (male) {
-      /* ---- 不锈钢小便槽（贴 x2 墙，门和洗手台之间） ---- */
-      const uStart = zDoor + dir * 1.9;
-      const uLen = 2.6;
-      const uEnd = uStart + dir * uLen;
-      const uMidZ = (uStart + uEnd) / 2;
-
-      // 墙面瓷砖（米色大理石纹，小便槽背后）
-      const tw = new THREE.Mesh(new THREE.PlaneGeometry(uLen + 0.4, 1.6),
-        new THREE.MeshStandardMaterial({ map: TEX.toiletWall, roughness: 0.5 }));
-      tw.position.set(x2 - 0.02, 1.25, uMidZ);
-      tw.rotation.y = -Math.PI / 2;
-      add(tw);
-
-      // 不锈钢背板
-      box(0.03, 0.95, uLen, x2 - 0.015, 0.55, uMidZ, M.steel, { uv: false, cast: false });
-      // 小便槽主体
-      box(0.22, 0.42, uLen, x2 - 0.13, 0.25, uMidZ, M.steel, { collide: true });
-      // 槽内深色凹面
-      box(0.16, 0.34, uLen - 0.04, x2 - 0.1, 0.24, uMidZ, M.black, { uv: false, cast: false });
-      // 底部防溅台
-      box(0.1, 0.12, uLen, x2 - 0.07, 0.06, uMidZ, M.dark, { uv: false, cast: false });
-      // 上沿不锈钢压条
-      box(0.05, 0.04, uLen, x2 - 0.025, 1.05, uMidZ, M.metalLight, { uv: false, cast: false });
-
-      // 冲水阀（3 处，红色手柄）
-      for (let ui = 0; ui < 3; ui++) {
-        const vz = uStart + dir * (0.35 + ui * (uLen - 0.7) / 2);
-        box(0.04, 0.06, 0.08, x2 - 0.04, 0.95, vz, M.metalLight, { uv: false, cast: false });
-        box(0.025, 0.025, 0.04, x2 - 0.06, 0.92, vz, M.red, { uv: false, cast: false });
-      }
-      // 排水管（槽末端）
-      const dpipe = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.28, 6), M.metalLight);
-      dpipe.rotation.x = Math.PI / 2;
-      dpipe.position.set(x2 - 0.13, 0.08, uEnd - dir * 0.08);
-      add(dpipe);
-
-      /* ---- 纸巾分配器（门旁墙上） ---- */
-      box(0.26, 0.36, 0.1, x2 - 0.06, 1.4, zDoor + dir * 0.65, M.white, { uv: false, cast: false });
-      box(0.22, 0.03, 0.06, x2 - 0.11, 1.26, zDoor + dir * 0.65, M.dark, { uv: false, cast: false });
-
-      /* ---- 禁止吸烟标志 ---- */
-      const ns = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.14),
-        new THREE.MeshBasicMaterial({ map: TEX.noSmoke, side: THREE.DoubleSide }));
-      ns.position.set(x2 - 0.03, 2.0, zDoor + dir * 0.35);
-      ns.rotation.y = -Math.PI / 2;
-      add(ns);
-
-      /* ---- 地漏 ---- */
-      const drain = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.075, 0.075, 0.02, 12),
-        new THREE.MeshStandardMaterial({ color: 0x8a8a8a, roughness: 0.6, metalness: 0.3 }));
-      drain.position.set(cx0, 0.022, uMidZ);
-      add(drain);
-      for (let di = -1; di <= 1; di++) {
-        box(0.13, 0.008, 0.012, cx0, 0.033, uMidZ + di * 0.04, M.metalLight, { uv: false, cast: false });
-      }
-
-      /* ---- 拖把挂在 x2 墙上（门和小便槽之间） ---- */
-      for (let mi = 0; mi < 2; mi++) {
-        const mz = zDoor + dir * (0.95 + mi * 0.35);
-        const mopHandle = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.018, 0.018, 1.35, 6), M.woodDark);
-        mopHandle.position.set(x2 - 0.12, 1.05, mz);
-        mopHandle.rotation.z = -0.04;
-        add(mopHandle);
-        box(0.1, 0.18, 0.1, x2 - 0.1, 0.36, mz, M.clothWhite, { uv: false, cast: false });
-        box(0.03, 0.03, 0.03, x2 - 0.04, 1.72, mz, M.metalLight, { uv: false, cast: false });
-      }
-
-      /* ---- 洗手台改黑色花岗岩台面 ---- */
-      const wz2 = zBack - dir * 0.34;
-      box(x2 - x1 - 0.52, 0.025, 0.56, cx0, 0.885, wz2, M.black, { uv: false, cast: false });
-      // 洗手液瓶
-      box(0.06, 0.1, 0.06, cx0 + 0.85, 0.95, wz2, M.red, { uv: false, cast: false });
-
-      /* ---- 磨砂窗（后墙高处） ---- */
-      const win = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.55),
-        new THREE.MeshBasicMaterial({ color: 0xb8c4cc, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
-      win.position.set(cx0, 2.6, zBack - dir * 0.08);
-      if (dir > 0) win.rotation.y = Math.PI;
-      add(win);
-      box(1.28, 0.05, 0.05, cx0, 2.6 + 0.3, zBack - dir * 0.08, M.white, { uv: false, cast: false });
-      box(1.28, 0.05, 0.05, cx0, 2.6 - 0.3, zBack - dir * 0.08, M.white, { uv: false, cast: false });
-      box(0.05, 0.65, 0.05, cx0 - 0.62, 2.6, zBack - dir * 0.08, M.white, { uv: false, cast: false });
-      box(0.05, 0.65, 0.05, cx0 + 0.62, 2.6, zBack - dir * 0.08, M.white, { uv: false, cast: false });
+    /* ============ 6. 方形平板顶灯（接电后亮起） ============ */
+    const lampZ = depth > 8 ? [3.1, 6.6] : [2.6, 5.2];
+    for (const ld of lampZ) {
+      const lg = new THREE.Group(); lg.position.set(cx0 + 0.2, 2.92, Z(ld)); add(lg);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.035, 0.46), M.metalLight);
+      lg.add(frame);
+      const lm = new THREE.MeshBasicMaterial({ color: 0xf4f6f2 });
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.02, 0.40), lm);
+      pane.position.y = -0.015; lg.add(pane);
+      const pl = new THREE.PointLight(0xf2f5ee, 0, 7, 1.7);
+      pl.position.y = -0.2; lg.add(pl);
+      CUR.lamps.push({ light: pl, tubeMat: lm, tube: pane, on: false, base: 1.3, flick: 0.15, phase: Math.random() * 9 });
     }
   }
 
@@ -1092,7 +1309,7 @@ window.World = (function () {
         label: nm, name: nm, sub: '厕所', swing: 1.5
       });
       CUR.doors['wc' + i] = d;
-      if (i === 0) toiletRoom(5.0, 8.2, SZ1, SB2, nm, 'wc0', true);
+      if (i === 0) toiletRoom(5.0, 8.2, SZ1, SB2, nm, 'wc0');
       else toiletRoom(1.8, 5.0, SZ1, SB2, nm, 'wc1');
     });
   }
@@ -1209,21 +1426,180 @@ window.World = (function () {
   }
 
   /* ---------------- 老张的专属工位：三横屏 + 电竞椅 + 红光主机 ---------------- */
+  /* ---- 照片贴图加载 ---- */
+  function photoTex(file) {
+    const t = new THREE.TextureLoader().load(file);
+    t.encoding = THREE.sRGBEncoding;
+    return t;
+  }
+
+  /* ---- 双屏组件（照片贴图屏） ---- */
+  function wsMon2(parent, x, y, z, ry, file) {
+    const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; parent.add(g);
+    const bez = new THREE.Mesh(new THREE.BoxGeometry(0.53, 0.33, 0.03), M.black);
+    bez.castShadow = true; g.add(bez);
+    const sc = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.3),
+      new THREE.MeshBasicMaterial({ map: photoTex(file) }));
+    sc.position.z = 0.017; g.add(sc);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.2, 0.04), M.dark);
+    arm.position.set(0, -0.19, -0.03); g.add(arm);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.018, 0.14), M.dark);
+    foot.position.set(0, -0.275, -0.01); g.add(foot);
+    return g;
+  }
+
+  /* ---- 白色人体工学椅（照片 P2 老张那把：白头枕 + 灰网背 + 白五星脚） ---- */
+  function whiteErgoChair(x, z, ry) {
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry || 0; add(g);
+    const white = new THREE.MeshStandardMaterial({ color: 0xeceff1, roughness: 0.5 });
+    const mesh = new THREE.MeshStandardMaterial({ color: 0x8f979e, roughness: 0.9 });
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.07, 0.48), mesh);
+    seat.position.y = 0.46; seat.castShadow = true; g.add(seat);
+    // 靠背（灰网 + 白边框）
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.55, 0.05), mesh);
+    back.position.set(0, 0.86, 0.24); back.castShadow = true; g.add(back);
+    const bfr = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.06), white);
+    bfr.position.set(0, 1.12, 0.24); g.add(bfr);
+    const bfr2 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.06), white);
+    bfr2.position.set(0, 0.62, 0.24); g.add(bfr2);
+    for (const sx of [-0.235, 0.235]) {
+      const side = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.56, 0.06), white);
+      side.position.set(sx, 0.87, 0.24); g.add(side);
+    }
+    // 腰托
+    const lumbar = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.08, 0.07), white);
+    lumbar.position.set(0, 0.72, 0.22); g.add(lumbar);
+    // 头枕
+    const hr = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.12, 0.06), mesh);
+    hr.position.set(0, 1.28, 0.25); hr.rotation.x = -0.15; g.add(hr);
+    const hrArm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.04), white);
+    hrArm.position.set(0, 1.18, 0.26); g.add(hrArm);
+    // 扶手
+    for (const sx of [-0.28, 0.28]) {
+      const ar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.26), white);
+      ar.position.set(sx, 0.66, 0.05); g.add(ar);
+      const ap = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.2, 0.04), white);
+      ap.position.set(sx, 0.55, 0.12); g.add(ap);
+    }
+    // 气压杆 + 白五星脚
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.36, 8), white);
+    stem.position.y = 0.26; g.add(stem);
+    for (let i = 0; i < 5; i++) {
+      const a = i * Math.PI * 2 / 5;
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.035, 0.05), white);
+      leg.position.set(Math.cos(a) * 0.16, 0.05, Math.sin(a) * 0.16);
+      leg.rotation.y = -a; g.add(leg);
+      const wheel = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), M.dark);
+      wheel.position.set(Math.cos(a) * 0.29, 0.03, Math.sin(a) * 0.29); g.add(wheel);
+    }
+    return g;
+  }
+
+  /* ---- 成员椅（黑塑料靠背 + 黑塑料四脚 + 蓝布方坐垫，316 标配） ---- */
+  function memberChair(x, z, ry) {
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry || 0; add(g);
+    const black = new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.6 });
+    const blue = new THREE.MeshStandardMaterial({ color: 0x2f5f9e, roughness: 0.9 });
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.42), blue);
+    seat.position.y = 0.45; seat.castShadow = true; g.add(seat);
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.28, 0.04), black);
+    spine.position.set(0, 0.56, 0.21); g.add(spine);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.05), black);
+    back.position.set(0, 0.82, 0.23); back.rotation.x = 0.1; g.add(back);
+    for (const sx of [-0.17, 0.17]) for (const sz of [-0.17, 0.17]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.45, 0.035), black);
+      leg.position.set(sx, 0.225, sz); g.add(leg);
+    }
+    return g;
+  }
+
+  /* ---- 木制圆板凳（无靠背，四腿，我的三把椅子之一） ---- */
+  function woodStool(x, z) {
+    const g = new THREE.Group(); g.position.set(x, 0, z); add(g);
+    const wood = new THREE.MeshStandardMaterial({ color: 0xb98d5c, roughness: 0.7 });
+    const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.16, 0.045, 14), wood);
+    seat.position.y = 0.45; seat.castShadow = true; g.add(seat);
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI / 4 + i * Math.PI / 2;
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.016, 0.44, 8), wood);
+      leg.position.set(Math.cos(a) * 0.12, 0.22, Math.sin(a) * 0.12);
+      leg.rotation.z = Math.cos(a) * 0.1; leg.rotation.x = -Math.sin(a) * 0.1;
+      g.add(leg);
+    }
+    return g;
+  }
+
+  /* ---- 皮质小滑轮椅（有靠背，很小的那种；默认浅灰，我的那把是深灰） ---- */
+  function graySwivel(x, z, ry, color) {
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry || 0; add(g);
+    const leather = new THREE.MeshStandardMaterial({ color: color || 0x8b8f94, roughness: 0.55 });
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.07, 0.36), leather);
+    seat.position.y = 0.44; seat.castShadow = true; g.add(seat);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.32, 0.06), leather);
+    back.position.set(0, 0.66, 0.19); back.rotation.x = 0.08; g.add(back);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.32, 8), M.metalLight);
+    stem.position.y = 0.25; g.add(stem);
+    for (let i = 0; i < 5; i++) {
+      const a = i * Math.PI * 2 / 5;
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 0.04), M.dark);
+      leg.position.set(Math.cos(a) * 0.12, 0.045, Math.sin(a) * 0.12);
+      leg.rotation.y = -a; g.add(leg);
+      const wheel = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), M.dark);
+      wheel.position.set(Math.cos(a) * 0.22, 0.026, Math.sin(a) * 0.22); g.add(wheel);
+    }
+    return g;
+  }
+
+  /* ---- 秦老师的工位（照片 P1 中：双屏文档 + 牛皮纸箱；只做工位不做人物） ---- */
+  function qinStation(x, z, ry) {
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry || 0; add(g);
+    wsMon2(g, -0.28, 1.06, -0.1, 0.12, 'tex/st_qin_a.jpg');
+    wsMon2(g, 0.28, 1.06, -0.1, -0.12, 'tex/st_qin_b.jpg');
+    const kb = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.026, 0.145), M.cream);
+    kb.position.set(0, 0.766, 0.12); kb.castShadow = true; g.add(kb);
+    const mouse = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), M.black);
+    mouse.scale.set(1, 0.5, 1.3); mouse.position.set(0.32, 0.777, 0.3); g.add(mouse);
+    // 牛皮纸箱（照片里桌上那个）
+    const cb = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.26, 0.24),
+      new THREE.MeshStandardMaterial({ color: 0xb08a5a, roughness: 0.85 }));
+    cb.position.set(-0.02, 0.905, 0.3); cb.rotation.y = 0.08; cb.castShadow = true; g.add(cb);
+    return g;
+  }
+
+  /* ---- 虞佳慧学姐的工位（照片 P1 右：双屏白文档 + 纸巾盒 + 水杯；人物是 npcYu） ---- */
+  function yuStation(x, z, ry) {
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry || 0; add(g);
+    wsMon2(g, -0.28, 1.06, -0.1, 0.12, 'tex/st_yu_a.jpg');
+    wsMon2(g, 0.28, 1.06, -0.1, -0.12, 'tex/st_zhang_u.jpg');
+    const kb = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.026, 0.14), M.white);
+    kb.position.set(-0.05, 0.766, 0.12); g.add(kb);
+    const mouse = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), M.white);
+    mouse.scale.set(1, 0.5, 1.3); mouse.position.set(0.28, 0.776, 0.28); g.add(mouse);
+    const tissue = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.05, 0.09),
+      new THREE.MeshStandardMaterial({ color: 0xbfd8c2, roughness: 0.8 }));
+    tissue.position.set(-0.5, 0.8, 0.15); g.add(tissue);
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.036, 0.1, 12),
+      new THREE.MeshStandardMaterial({ color: 0x4e8f85, roughness: 0.55 }));
+    cup.position.set(0.5, 0.8, 0.05); g.add(cup);
+    return g;
+  }
+
   function zhangStation(x, z, ry) {
     const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; add(g);
-    // 中间横屏（默认锁屏；问老张要到密码、解锁后换成微信窗口）
-    const bez = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.37, 0.034), M.black);
-    bez.position.set(0, 1.06, -0.10); bez.castShadow = true; g.add(bez);
-    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.585, 0.335),
+    // 中间超大带鱼屏（默认锁屏；问老张要到密码、解锁后换成微信窗口）
+    const bez = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.36, 0.034), M.black);
+    bez.position.set(0, 1.08, -0.10); bez.castShadow = true; g.add(bez);
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.31),
       new THREE.MeshBasicMaterial({ map: TEX.zhangLock }));
-    scr.position.set(0, 1.06, -0.081); g.add(scr);
+    scr.position.set(0, 1.08, -0.081); g.add(scr);
     CUR.zhangScreenMesh = scr;
-    // 两侧横屏（微内八）
+    // 两侧横屏（微内八，照片贴图：左＝缩略图墙 / 右＝白文档）
     for (const s of [-1, 1]) {
-      const vb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.32, 0.03), M.black);
-      vb.position.set(s * 0.56, 1.06, -0.05); vb.rotation.y = -s * 0.3; g.add(vb);
-      const vs = new THREE.Mesh(new THREE.PlaneGeometry(0.47, 0.28), s < 0 ? M.deskA : M.deskB);
-      vs.position.set(s * 0.548, 1.06, -0.032); vs.rotation.y = -s * 0.3; g.add(vs);
+      const vb = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.3, 0.03), M.black);
+      vb.position.set(s * 0.63, 1.05, -0.03); vb.rotation.y = -s * 0.35; g.add(vb);
+      const vs = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.27),
+        new THREE.MeshBasicMaterial({ map: photoTex(s < 0 ? 'tex/st_zhang_l.jpg' : 'tex/st_zhang_r.jpg') }));
+      vs.position.set(s * 0.618, 1.05, -0.012); vs.rotation.y = -s * 0.35; g.add(vs);
     }
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.05), M.dark);
     arm.position.set(0, 0.9, -0.13); g.add(arm);
@@ -1244,8 +1620,16 @@ window.World = (function () {
     // 白瓷杯
     const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.045, 0.1, 12), M.white);
     mug.position.set(-0.42, 0.81, 0.1); g.add(mug);
-    // 电竞椅
-    const ch = gamingChair(0, 0.8, 0);
+    // 东方树叶 + 一摞卷子（照片 P2）
+    const tea = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.19, 10),
+      new THREE.MeshStandardMaterial({ color: 0x9a5a28, roughness: 0.35 }));
+    tea.position.set(0.44, 0.86, 0.32); g.add(tea);
+    const teaCap = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.025, 8), M.white);
+    teaCap.position.set(0.44, 0.965, 0.32); g.add(teaCap);
+    const papers = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.035, 0.2), M.paperOld);
+    papers.position.set(-0.6, 0.775, 0.32); papers.rotation.y = 0.12; g.add(papers);
+    // 白色人体工学椅（照片 P2）
+    const ch = whiteErgoChair(0, 0.8, 0);
     g.add(ch);
     // 屏幕交互：锁着 → 问老张要密码 → 解锁看微信
     plain({
@@ -1362,11 +1746,11 @@ window.World = (function () {
     /* 二楼房间表：北侧（左） 厕所 / 25403 / 25402 / 25401 / 班主任办公室 / 文印室
                   南侧（右） 食堂 / 24305 / 25305 / 24403 / 教师办公室×2 */
     const NCLS = [
+      { x1: -10.8, x2: 0.2, nm: '24305', t1: '向阳而生', t2: '一路生花', major: '大数据专业', light: true },
       { x1: -22.0, x2: -11.0, nm: '25402', t1: '逐梦前行', t2: '不负韶华', major: '西点专业' },
       { x1: -33.2, x2: -22.2, nm: '25401', t1: '匠心筑梦', t2: '青春有为', major: '中餐专业' }
     ];
     const SCLS = [
-      { x1: -9.4, x2: 1.6, nm: '24305', t1: '向阳而生', t2: '一路生花', major: '大数据专业', plateNm: '25403', plateMajor: '计算机网络技术', light: true },
       { x1: -20.6, x2: -9.6, nm: '25305', t1: '笃行致远', t2: '星光不负', major: '大数据专业' },
       { x1: -31.8, x2: -20.8, nm: '24403', t1: '砺剑青春', t2: '未来可期', major: '计算机网络技术', light: true }
     ];
@@ -1385,10 +1769,6 @@ window.World = (function () {
       { x1: -47.5, x2: -46.5 },                 // 走廊尽头教师办公室
       { x1: -39.2, x2: -38.2 },                 // 文印室
       { x1: -34.8, x2: -33.8 },                 // 班主任办公室
-      { x1: -10.6, x2: -9.6 },                  // 210 后门
-      { x1: -8.4, x2: -6.0 },                   // 210 窗 1
-      { x1: -5.7, x2: -3.3 },                   // 210 窗 2
-      { x1: -1.2, x2: -0.2 },                   // 210 前门
       { x1: 3.0, x2: 4.0 },                     // 女厕
       { x1: 6.6, x2: 7.6 }                      // 男厕
     ].concat(clsOpen(NCLS));
@@ -1396,14 +1776,25 @@ window.World = (function () {
     const south = [
       { x1: -36.2, x2: -35.2 },                 // 教师办公室 1
       { x1: -33.6, x2: -32.6 },                 // 教师办公室 2
-      { x1: 2.05, x2: 3.15 }                    // 教师食堂 单门（两侧墙体各吃 11cm，净宽留 0.88）
+      { x1: 2.05, x2: 3.15 },                   // 教师食堂 单门（两侧墙体各吃 11cm，净宽留 0.88）
+      { x1: 0.4, x2: 1.4 },                     // 210 后门
+      { x1: -3.2, x2: -0.8 },                   // 210 窗 1
+      { x1: -5.9, x2: -3.5 },                   // 210 窗 2
+      { x1: -9.0, x2: -8.0 }                    // 210 前门
     ].concat(clsOpen(SCLS));
 
     corridor2({ north: north, south: south });
 
     const CZc = -6.0;
 
-    /* ---- 25403（210）外壳 ---- */
+    /* ---- 25403（210）外壳：整间建到独立 group，建成后旋转 180° 搬到南侧原 24305 的位置
+           世界坐标映射：(x, z) → (-x - 9.2, -z)，房间内容保持原样 ---- */
+    const col210Start = CUR.colliders.length;
+    const prevGroup210 = CUR.group;
+    const g210 = new THREE.Group();
+    prevGroup210.add(g210);
+    CUR.group = g210;
+
     slab(RX1, RZ1, RX2, RZ2, M.floorRoom, 0);
     slab(RX1, RZ1, RX2, RZ2, M.ceil, WALL_H, true);
     wall(RX1, RZ1, RX2, RZ1);
@@ -1504,7 +1895,7 @@ window.World = (function () {
     plain({
       obj: herChair, range: 2.2,
       prompt: () => (G.isSitting() ? '站起来' : '坐下 · 我的椅子'),
-      use: () => G.toggleSit(HX - 0.52, HZ, -Math.PI / 2)
+      use: () => G.toggleSit(-(HX - 0.52) - 9.2, -HZ, Math.PI / 2)
     });
 
     // 桌角的学号贴纸
@@ -1701,6 +2092,17 @@ window.World = (function () {
       label: '210 后门', name: '210', sub: '25403', swing: -1.5
     });
 
+    /* ---- 210 整体落位：旋转 180° 到南侧，碰撞体同步映射 ---- */
+    CUR.group = prevGroup210;
+    g210.rotation.y = Math.PI;
+    g210.position.x = -9.2;
+    for (let ci = col210Start; ci < CUR.colliders.length; ci++) {
+      const c = CUR.colliders[ci];
+      const nx1 = -c.maxX - 9.2, nx2 = -c.minX - 9.2;
+      const nz1 = -c.maxZ, nz2 = -c.minZ;
+      c.minX = nx1; c.maxX = nx2; c.minZ = nz1; c.maxZ = nz2;
+    }
+
 
 
     /* ---- 教师食堂（南侧，只有一扇门，不是敞开的大窗口） ---- */
@@ -1773,7 +2175,7 @@ window.World = (function () {
           label: nm, name: nm, sub: '厕所', swing: 1.5
         });
         CUR.doors['wc2' + i] = d;
-        if (i === 0) toiletRoom(5.0, 8.2, RZ2, RZ1, nm, 'wc2a', true);
+        if (i === 0) toiletRoom(5.0, 8.2, RZ2, RZ1, nm, 'wc2a');
         else toiletRoom(1.8, 5.0, RZ2, RZ1, nm, 'wc2b');
       });
     })();
@@ -1796,6 +2198,10 @@ window.World = (function () {
     shell(-37.4, -33.4, RZ1, RZ2, 's', M.floorBeige);
     banzhurenOffice(-37.4, -33.4);
     shell(-41.6, -37.6, RZ1, RZ2, 's', M.floorBeige);
+    /* 文印室：打印机 */
+    box(1.1, 0.75, 0.7, -39.6, 0.375, RZ1 + 0.7, M.white, { unit: 0.7, collide: true });
+    box(0.9, 0.16, 0.5, -39.6, 0.83, RZ1 + 0.7, M.dark, { uv: false, cast: false });
+    box(0.22, 0.12, 0.12, -39.25, 0.97, RZ1 + 0.72, M.cream, { unit: 0.4 });
     shell(-48.4, -41.8, RZ1, RZ2, 's', M.floorBeige);
 
     /* ---- 南侧：西楼梯移到这里（原两间教师办公室的位置），办公室往东挪 ---- */
@@ -1850,17 +2256,18 @@ window.World = (function () {
     box(0.4, 0.46, 0.34, -47.0, 0.23, -1.14, M.paperOld, { unit: 0.6, collide: true });
     box(0.3, 0.42, 0.3, -47.0, 0.21, 1.05, M.dark, { unit: 0.5, collide: true });
 
-    /* ---- 210 班牌 ---- */
-    box(0.82, 0.42, 0.04, -8.9, 2.86, CZ1 + 0.10, M.dark, { uv: false, cast: false });
+    /* ---- 210 班牌（随教室搬到南侧走廊墙） ---- */
+    box(0.82, 0.42, 0.04, -0.3, 2.86, CZ2 - 0.10, M.dark, { uv: false, cast: false });
     const classPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.74, 0.34),
-      new THREE.MeshBasicMaterial({ map: TEX.plate('24305', '大数据专业') }));
-    classPlate.position.set(-8.9, 2.86, CZ1 + 0.13); add(classPlate);
+      new THREE.MeshBasicMaterial({ map: TEX.plate('25403', '计算机网络技术') }));
+    classPlate.rotation.y = Math.PI;
+    classPlate.position.set(-0.3, 2.86, CZ2 - 0.13); add(classPlate);
 
     /* ---- 剧情触发 ---- */
     CUR.triggers.push({ x: -9.4, z: 0.1, r: 2.0, once: true, fn: () => G.corridorEvent2F() });
     CUR.triggers.push({ x: 11.2, z: 0.4, r: 2.4, once: true, fn: () => G.stairEvent2F() });
 
-    CUR.spawn = { x: HX - 0.5, z: HZ, yaw: -Math.PI / 2, pitch: -0.03 };
+    CUR.spawn = { x: -(HX - 0.5) - 9.2, z: -HZ, yaw: Math.PI / 2, pitch: -0.03 };
   }
 
   /* =======================================================
@@ -1887,7 +2294,7 @@ window.World = (function () {
     return g;
   }
 
-  function workstation(x, z, ry) {
+  function workstation(x, z, ry, opts) {
     const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; add(g);
     // 双屏（一横一竖，照片里是两台并排）
     for (const dx of [-0.275, 0.275]) {
@@ -1920,9 +2327,11 @@ window.World = (function () {
     tower.position.set(-0.44, 0.22, 0.0); tower.castShadow = true; g.add(tower);
     const led = new THREE.Mesh(new THREE.PlaneGeometry(0.035, 0.34), new THREE.MeshBasicMaterial({ color: 0x2f7fd0 }));
     led.position.set(-0.335, 0.24, 0.0); led.rotation.y = -Math.PI / 2; g.add(led);
-    // 椅子
-    const ch = officeChair(0, 0.76, 0, M.chairOffice);
-    g.add(ch);
+    // 椅子（opts.noChair 时不放，由座位安排统一摆）
+    if (!(opts && opts.noChair)) {
+      const ch = officeChair(0, 0.76, 0, M.chairOffice);
+      g.add(ch);
+    }
     // 杂物：杯子 / 书 / 纸巾盒
     const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.036, 0.11, 10),
       new THREE.MeshStandardMaterial({ color: 0x4f7a6a, roughness: 0.7 }));
@@ -2330,6 +2739,7 @@ window.World = (function () {
     ];
 
     const north = [
+      { x1: 14.4, x2: 15.4 },                   // 316 训练队（过东楼梯再往东一截，走廊南侧）
       { x1: 3.0, x2: 4.0 }, { x1: 6.6, x2: 7.6 },
       { x1: -1.2, x2: -0.2 },
       { x1: -34.8, x2: -33.8 }                  // 教师办公室 4
@@ -2337,7 +2747,6 @@ window.World = (function () {
 
     const south = [
       { x1: 4.3, x2: 5.3 },                     // 教师休息室
-      { x1: 12.8, x2: 13.8 },                   // 316 训练队（走廊尽头、楼梯前拓宽处）
       { x1: -0.4, x2: 0.6 },                    // 备用教室 1
       { x1: -10.2, x2: -9.2 },                  // 备用教室 2
       { x1: -21.4, x2: -20.4 },                 // 会议室
@@ -2353,6 +2762,11 @@ window.World = (function () {
     corridor2({ north: south, south: north });   // 门洞南北对调，楼梯口仍是走廊南墙
     const roomColBase = CUR.colliders.length;     // 走廊碰撞盒不镜像
     const hallGroup = CUR.group;
+
+    // 消火栓箱（东楼梯口再往东，316 那侧的走廊南墙上 —— 照片 p2 的红色箱子）
+    box(1.05, 1.15, 0.28, 14.7, 1.25, CZ2 - 0.16, M.red, { unit: 0.7, collide: true });
+    const fh3 = flat('消火栓', 0.62, 0.16, '#8e2118');
+    fh3.position.set(14.7, 1.55, CZ2 - 0.31); fh3.rotation.y = Math.PI; add(fh3);
     const mirror3 = new THREE.Group();
     mirror3.scale.z = -1;
     hallGroup.add(mirror3);
@@ -2366,7 +2780,7 @@ window.World = (function () {
         x: i === 0 ? 6.6 : 3.0, z: CZ1, ry: 0, w: 1.0, key: 'wc3' + i,
         label: nm, name: nm, sub: '厕所', swing: 1.5
       });
-      if (i === 0) toiletRoom(5.0, 8.2, RZ2, RZ1, nm, 'wc3a', true);
+      if (i === 0) toiletRoom(5.0, 8.2, RZ2, RZ1, nm, 'wc3a');
       else toiletRoom(1.8, 5.0, RZ2, RZ1, nm, 'wc3b');
     });
 
@@ -2473,34 +2887,45 @@ window.World = (function () {
        整间房放进独立 Group 平移 +54.6 x，房间内坐标保持不变；
        用 RZ 坐标构建、不参与 mirror3 镜像，因此显示在走廊北侧。
        ======================================================= */
-    const DX316 = 54.6;
+    const DX316 = 62.6;   // 仅用于旧注释参考；实际用下面的旋转落位
     const col316Start = CUR.colliders.length;
     const room316Group = new THREE.Group();
-    room316Group.position.x = DX316;
+    // 整间旋转 180° 搬到走廊南侧：(x, z) → (-x - 26.4, -z)，房内相对关系不变
+    room316Group.rotation.y = Math.PI;
+    room316Group.position.x = -26.4;
     hallGroup.add(room316Group);
     CUR.group = room316Group;
-    shell(-48.4, -40.6, RZ1, RZ2, 's', M.woodFloor);
-    // 北墙窗（带防盗网）+ 窗帘
-    for (const wx of [-46.4, -43.4]) {
+    shell(-50.6, -40.6, -8.0, RZ2, 's', M.woodFloor);
+    // 长边窗墙（带防盗网）+ 窗帘：316 是长方形，窗在长边上
+    const WZ316 = -8.0;
+    for (const wx of [-48.9, -46.1, -43.3]) {
       const wg = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.35),
         new THREE.MeshBasicMaterial({ map: TEX.mist, color: 0x33444e }));
-      wg.position.set(wx, 1.75, RZ1 + 0.145); add(wg);
-      box(1.9, 0.07, 0.09, wx, 2.45, RZ1 + 0.17, M.frameWhite);
-      box(1.9, 0.07, 0.09, wx, 1.05, RZ1 + 0.17, M.frameWhite);
-      box(0.07, 1.4, 0.09, wx - 0.92, 1.75, RZ1 + 0.17, M.frameWhite);
-      box(0.07, 1.4, 0.09, wx + 0.92, 1.75, RZ1 + 0.17, M.frameWhite);
-      box(0.05, 1.4, 0.09, wx, 1.75, RZ1 + 0.17, M.frameWhite);
+      wg.position.set(wx, 1.75, WZ316 + 0.145); add(wg);
+      box(1.9, 0.07, 0.09, wx, 2.45, WZ316 + 0.17, M.frameWhite);
+      box(1.9, 0.07, 0.09, wx, 1.05, WZ316 + 0.17, M.frameWhite);
+      box(0.07, 1.4, 0.09, wx - 0.92, 1.75, WZ316 + 0.17, M.frameWhite);
+      box(0.07, 1.4, 0.09, wx + 0.92, 1.75, WZ316 + 0.17, M.frameWhite);
+      box(0.05, 1.4, 0.09, wx, 1.75, WZ316 + 0.17, M.frameWhite);
       // 防盗网
       for (let i = -4; i <= 4; i++) {
-        box(0.025, 1.4, 0.025, wx + i * 0.2, 1.75, RZ1 + 0.22, M.metal, { uv: false, cast: false });
+        box(0.025, 1.4, 0.025, wx + i * 0.2, 1.75, WZ316 + 0.22, M.metal, { uv: false, cast: false });
       }
-      for (const yy of [1.2, 1.75, 2.3]) box(1.9, 0.025, 0.025, wx, yy, RZ1 + 0.22, M.metal, { uv: false, cast: false });
+      for (const yy of [1.2, 1.75, 2.3]) box(1.9, 0.025, 0.025, wx, yy, WZ316 + 0.22, M.metal, { uv: false, cast: false });
       // 窗帘
       for (const s of [-1, 1]) {
         const cur = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 1.55), M.curtain);
-        cur.position.set(wx + s * 1.02, 1.78, RZ1 + 0.26); add(cur);
+        cur.position.set(wx + s * 1.02, 1.78, WZ316 + 0.26); add(cur);
       }
     }
+
+    /* 中央工位整体向房间几何中心平移（含桌面/双屏/椅子/NPC/碰撞盒） */
+    const TDX = -0.45, TDZ = 0.85;
+    const deskG = new THREE.Group();
+    deskG.position.set(TDX, 0, TDZ);
+    room316Group.add(deskG);
+    CUR.group = deskG;
+    const deskColStart = CUR.colliders.length;
 
     /* 中央长桌：两排拼在一起，两侧各 3 个工位 */
     box(3.4, 0.06, 0.86, -44.5, 0.73, -6.05, M.woodDesk, { unit: 0.9, collide: true });
@@ -2511,14 +2936,76 @@ window.World = (function () {
     }
     box(0.1, 0.7, 1.66, -44.5, 0.35, -5.6, M.woodDark, { uv: false });
     /* 中央长桌（逆时针）：北排朝门＝我 / 卢缪博 / 空位；南排＝秦老师(空) / 老张 / 张赫伦；西短边＝学姐 */
-    const myStation = workstation(-45.7, -5.95, Math.PI);   // 我的工位（水产）
-    workstation(-44.6, -5.95, Math.PI);                     // 卢缪博（坐着打游戏）
-    workstation(-43.5, -5.95, Math.PI);                     // 空位
-    workstation(-45.7, -5.25, 0);                           // 秦老师的座位（暂时没人）
-    zhangStation(-44.6, -5.25, 0);                          // 老张：三横屏
-    workstation(-43.5, -5.25, 0);                           // 张赫伦（Steam 站狗）
-    teacherDesk(-46.75, -5.6, -Math.PI / 2);                // 虞佳慧学姐的短边工位
-    workstation(-46.75, -5.6, -Math.PI / 2);
+    qinStation(-45.6, -5.95, Math.PI);                      // 秦老师（窗排，挨着学姐那头）
+    zhangStation(-44.2, -5.95, Math.PI);                    // 老张：带鱼屏三屏 + 白色人体工学椅（窗排）
+    workstation(-45.9, -5.25, 0, { noChair: true });        // 空位（走廊排远端）
+    const myStation = workstation(-44.8, -5.25, 0, { noChair: true });   // 我的工位（水产，走廊排中）
+    /* 我的 iPad：送纸支线完成后老张还回来，出现在桌上（按 E 触发归还动画，之后按 I 使用） */
+    const ipadG = new THREE.Group();
+    ipadG.position.set(-44.9, 0.775, -5.4); ipadG.rotation.y = 0.3; ipadG.visible = false; add(ipadG);
+    const ipBody = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.008, 0.2), M.dark);
+    ipBody.castShadow = true; ipadG.add(ipBody);
+    const ipScr = new THREE.Mesh(new THREE.PlaneGeometry(0.256, 0.186),
+      new THREE.MeshBasicMaterial({ map: new THREE.TextureLoader().load('tex/ipad_lock.jpg') }));
+    ipScr.rotation.x = -Math.PI / 2; ipScr.position.y = 0.0045; ipadG.add(ipScr);
+    const ipadRec = item(ipadG, {
+      range: 2.4, hidden: true,
+      prompt: function () { return G.state.ipad > 0 ? null : '拿起 iPad'; },
+      use: function () {
+        if (G.state.ipad > 0 || !G.state.ipadReady) return;
+        G.startIPadCutscene();
+      }
+    });
+    rewardIPadG = ipadG; rewardIPadRec = ipadRec;
+    workstation(-43.6, -5.25, 0, { noChair: true });        // 卢缪博（挨着张赫伦那头）
+    /* 卢缪博座位右手边的餐巾纸（面朝北排显示器时右手侧，送纸支线取纸点） */
+    const luTissue = new THREE.Group();
+    luTissue.position.set(-43.05, 0.76, -4.94); luTissue.rotation.y = -0.22; add(luTissue);
+    const packMat = new THREE.MeshStandardMaterial({ color: 0xbfe0ea, roughness: 0.55 });
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.062, 0.105), packMat);
+    pack.position.y = 0.031; pack.castShadow = true; luTissue.add(pack);
+    const packTop = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.008, 0.045), M.white);
+    packTop.position.y = 0.064; luTissue.add(packTop);
+    const slit = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.004, 0.012), M.dark);
+    slit.position.y = 0.069; luTissue.add(slit);
+    for (const s of [-1, 1]) {
+      const sheet = new THREE.Mesh(new THREE.PlaneGeometry(0.062, 0.05),
+        new THREE.MeshStandardMaterial({ color: 0xf7f7f3, roughness: 0.95, side: THREE.DoubleSide }));
+      sheet.position.set(s * 0.012, 0.09, 0); sheet.rotation.set(-0.15, 0.2, s * 0.35); luTissue.add(sheet);
+    }
+    plain({
+      obj: luTissue, range: 2.2,
+      prompt: function () { return G.state.paper > 0 ? null : '拿卢缪博座位右手边的餐巾纸'; },
+      use: function () { G.takePaper('pack', luTissue); }
+    });
+    teacherDesk(-46.75, -5.6, -Math.PI / 2);                // 虞佳慧学姐的西短边专座（原位）
+    yuStation(-46.75, -5.6, -Math.PI / 2);
+    workstation(-42.75, -5.6, Math.PI / 2, { noChair: true }); // 张赫伦：东短边，隔着长桌与学姐正对
+
+    /* 座位安排（照片 P1/P2）：老张坐白色人体工学椅（工位自带）；
+       我有三把椅子（深灰皮小滑轮椅 / 木圆板凳 / 成员椅）；学姐两把成员椅；
+       卢缪博只有一把成员椅（他的滑轮椅被老张坐坏了）；其余成员都是黑靠背蓝坐垫成员椅 */
+    memberChair(-45.55, -6.68, Math.PI);                    // 秦老师（窗排，挨着学姐）
+    graySwivel(-44.8, -4.5, 0, 0x45484d);                   // 我的主位：深灰色皮质小滑轮椅
+    woodStool(-45.28, -4.3);                                // 我的木制圆板凳
+    memberChair(-44.22, -4.4, -0.3);                        // 我的第三把：成员椅
+    memberChair(-43.6, -4.48, 0.1);                         // 卢缪博的唯一一把
+    memberChair(-45.9, -4.48, 0);                           // 空位（走廊排远端）
+    memberChair(-47.48, -5.6, -Math.PI / 2);                // 学姐的主位（她坐着，西短边）
+    memberChair(-47.48, -6.62, -Math.PI / 2 + 0.3);         // 学姐的第二把
+    memberChair(-41.98, -5.6, Math.PI / 2);                 // 张赫伦（东短边，与学姐正对）
+    CUR.group = room316Group;
+    // 卢缪博买的那把滑轮椅——被老张坐坏了，歪在西墙角落
+    const brokenChair = graySwivel(-49.4, -2.2, 0.6);
+    brokenChair.rotation.z = 1.25; brokenChair.position.y = 0.18;
+    plain({
+      obj: brokenChair, range: 2.2,
+      prompt: function () { return '坏掉的滑轮椅'; },
+      use: function () {
+        G.say('卢缪博自己买的滑轮椅，气压杆被坐弯了，歪在墙角。<br>据说是老张某天往上一坐，「咔嚓」一声。<br>从那以后卢缪博只有一把椅子，老张的咖啡里偶尔会出现奇怪的泡沫。', 8600);
+      }
+    });
+    CUR.group = deskG;
     // 我可以坐在自己位置上开电脑 / 喝饮料
     plain({
       obj: myStation, range: 2.4,
@@ -2528,26 +3015,21 @@ window.World = (function () {
       },
       use: function () {
         if (G.state.drink && G.state.drink !== 'coffee') { G.drinkSelf(); return; }
-        G.toggleSit(-45.7, -6.55, Math.PI);
+        G.toggleSit(18.4 - TDX, 4.45 - TDZ, Math.PI);
       }
     });
 
-    /* 北墙窗下一排工位 */
-    box(2.9, 0.06, 0.62, -45.1, 0.73, -9.68, M.woodDesk, { unit: 0.8, collide: true });
-    for (const dx of [-1.35, 1.35]) box(0.08, 0.72, 0.56, -45.1 + dx, 0.36, -9.68, M.woodDark, { uv: false });
-    workstation(-45.75, -9.52, 0);
-    workstation(-44.45, -9.52, 0);
+    CUR.group = room316Group;
+    /* 照片 P2：机柜旁还有第二台机柜 + 白色饮水机 */
+    serverRack(-46.85, -9.55, 0);
+    box(0.34, 1.0, 0.34, -50.15, 0.5, -2.0, M.white, { unit: 0.5, collide: true });
+    box(0.26, 0.3, 0.26, -50.15, 1.18, -2.0, M.glass, { uv: false });
 
-    /* 西墙一排工位（加长，最里面是老张的专属位：三屏 + 电竞椅 + 红光主机） */
-    box(0.62, 0.06, 3.5, -47.95, 0.73, -7.85, M.woodDesk, { unit: 0.8, collide: true });
-    for (const dz of [-1.7, 0, 1.7]) box(0.56, 0.72, 0.08, -47.95, 0.36, -7.85 + dz, M.woodDark, { uv: false });
-    workstation(-47.8, -6.6, Math.PI / 2);
-    workstation(-47.8, -8.6, Math.PI / 2);
-
-    /* 服务器机柜（西北角） */
-    serverRack(-47.75, -9.55, 0);
+    /* 服务器机柜×2（西端窗下，照片 P2） */
+    serverRack(-50.0, -7.3, 0);
+    serverRack(-49.1, -7.3, 0);
     // 机柜顶上那块硬盘（线索）
-    const hdd = box(0.16, 0.05, 0.1, -47.75, 2.02, -9.45, M.dark, { uv: false });
+    const hdd = box(0.16, 0.05, 0.1, -50.0, 2.02, -7.2, M.dark, { uv: false });
     item(hdd, {
       prompt: () => '拿起硬盘', range: 2.6,
       use: () => {
@@ -2558,31 +3040,20 @@ window.World = (function () {
       }
     });
 
-    /* 红底标语 + 白板（东墙） */
+    /* 照片 P1：教室式前墙——绿黑板 + 大屏 + 国旗（东墙，进门左手） */
+    const bb = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 1.35), M.board);
+    bb.rotation.y = -Math.PI / 2; bb.position.set(-40.68, 2.0, -6.2); add(bb);
+    box(0.05, 0.06, 5.3, -40.72, 2.71, -6.2, M.metalLight, { uv: false, cast: false });
+    box(0.05, 0.06, 5.3, -40.72, 1.29, -6.2, M.metalLight, { uv: false, cast: false });
+    const bigTv = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 1.1),
+      new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.35 }));
+    bigTv.rotation.y = -Math.PI / 2; bigTv.position.set(-40.68, 1.95, -3.6); add(bigTv);
+    box(0.06, 1.2, 2.1, -40.72, 1.95, -3.6, M.dark, { uv: false, cast: false });
+    const flagFront = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.42), M.flag);
+    flagFront.rotation.y = -Math.PI / 2; flagFront.position.set(-40.66, 3.02, -5.0); add(flagFront);
+    // 社会主义核心价值观海报（窗墙两窗之间，照片 P2）
     const ps = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 1.28), M.posterSkill);
-    ps.rotation.y = -Math.PI / 2; ps.position.set(-40.75, 1.92, -7.0); add(ps);
-    const wb = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.05),
-      new THREE.MeshStandardMaterial({ color: 0xe9ebe4, roughness: 0.42 }));
-    wb.rotation.y = -Math.PI / 2; wb.position.set(-40.75, 1.72, -4.2); add(wb);
-    for (const zz of [-5.28, -3.12]) box(0.05, 1.12, 0.06, -40.77, 1.72, zz, M.metalLight, { uv: false, cast: false });
-    // 没擦干净的马克笔痕迹
-    const marks = [
-      { w: 0.9, h: 0.02, y: 1.95, z: -4.55, c: 0x3a5a7a },
-      { w: 0.6, h: 0.018, y: 1.62, z: -4.05, c: 0x7a3a3a },
-      { w: 1.1, h: 0.016, y: 1.4, z: -4.5, c: 0x3a5a7a }
-    ];
-    marks.forEach(m => {
-      const l = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h),
-        new THREE.MeshBasicMaterial({ color: m.c }));
-      l.rotation.y = -Math.PI / 2; l.position.set(-40.78, m.y, m.z); add(l);
-    });
-    box(0.06, 0.05, 2.2, -40.78, 2.27, -4.2, M.metalLight);
-    box(0.06, 0.05, 2.2, -40.78, 1.17, -4.2, M.metalLight);
-    box(0.08, 0.04, 0.6, -40.8, 1.14, -4.2, M.metalLight);
-    // 白板上没擦干净的公式
-    const mark = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.5),
-      new THREE.MeshBasicMaterial({ map: TEX.paper, transparent: true, opacity: 0.22, depthWrite: false }));
-    mark.rotation.y = -Math.PI / 2; mark.position.set(-40.69, 1.7, -4.1); add(mark);
+    ps.position.set(-47.5, 1.9, -7.86); add(ps);
 
     /* 门口的监控屏 */
     const mon = box(0.62, 0.4, 0.05, -40.75, 1.4, -2.2, M.black, { uv: false });
@@ -2608,34 +3079,98 @@ window.World = (function () {
       }
     });
 
-    /* 卢缪博（坐姿）：北排中间工位，戴着枕头打游戏 */
-    const luNpc = npcLuSit(-44.6, -6.68, 0);
+    CUR.group = deskG;
+    /* 卢缪博：平时坐在北排中间工位打游戏，概率起身走动 */
+    CUR.walkabouts = CUR.walkabouts || [];
+    CUR.group = room316Group;
+    const luNpc = npcLuSit(-43.6 + TDX, -4.45 + TDZ, Math.PI);
+    const luWalk = npcLu(-43.6 + TDX, -4.45 + TDZ, Math.PI); luWalk.visible = false;
+    CUR.group = deskG;
+    const luCol = { minX: -43.86, maxX: -43.34, minZ: -4.65, maxZ: -4.25 };
+    CUR.colliders.push(luCol);
+    const luWb = { key: 'lu', idleG: luNpc, walkG: luWalk, col: luCol, mirror: true,
+      home: { x: -43.6 + TDX, z: -4.45 + TDZ, ry: Math.PI },
+      strollPts: [{ x: -43.6 + TDX, z: -4.45 + TDZ }, { x: -42.7 + TDX, z: -2.6 + TDZ }, { x: -44.9 + TDX, z: -2.4 + TDZ }],
+      toiletPts: null,
+      speed: 0.55, hw: 0.26, hd: 0.2, state: 'idle', t: 20 + Math.random() * 30, idx: 0, dir: 1 };
+    CUR.walkabouts.push(luWb);
     plain({
       obj: luNpc, range: 2.6,
-      prompt: function () { return '和卢缪博说话'; },
+      prompt: function () { return luWb.state === 'idle' ? '和卢缪博说话' : null; },
+      use: function () { G.talkLu(); }
+    });
+    plain({
+      obj: luWalk, range: 2.6,
+      prompt: function () { return luWb.state !== 'idle' ? '和卢缪博说话' : null; },
       use: function () { G.talkLu(); }
     });
 
     /* 老张（坐姿）：南排中间，三横屏前干活 */
-    const zhangNpc = npcZhangSit(-44.6, -4.42, Math.PI);
+    /* 老张：AI 照片模型 + 骨骼动画 —— 平时坐在白色人体工学椅上，递咖啡时伸手接 */
+    zhangRig = { mixer: null, take: null, hand: null, took: false, mug: null };
+    const zhangNpc = new THREE.Group();
+    zhangNpc.position.set(-44.2 + TDX, 0, -6.68 + TDZ); zhangNpc.rotation.y = 0; room316Group.add(zhangNpc);
+    // 隐形交互命中盒（蒙皮网格的射线检测不可靠，用它保证 E 交互稳定）
+    const zHit = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.45, 0.62),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+    zHit.position.set(0, 0.72, 0); zhangNpc.add(zHit);
+    if (THREE.GLTFLoader) {
+      new THREE.GLTFLoader().load('model/laozhang_rigged.glb', function (gltf) {
+        const m = gltf.scene;
+        m.scale.setScalar(1.72 / 1.1658);
+        m.traverse(function (o) { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+        zhangNpc.add(m);
+        zhangRig.mixer = new THREE.AnimationMixer(m);
+        const clips = gltf.animations || [];
+        const sitC = THREE.AnimationClip.findByName(clips, 'sit');
+        const takeC = THREE.AnimationClip.findByName(clips, 'take');
+        const walkC = THREE.AnimationClip.findByName(clips, 'walk');
+        if (sitC) { zhangRig.sit = zhangRig.mixer.clipAction(sitC); zhangRig.sit.play(); }
+        if (walkC) zhangRig.walk = zhangRig.mixer.clipAction(walkC);
+        if (takeC) {
+          zhangRig.take = zhangRig.mixer.clipAction(takeC);
+          zhangRig.take.setLoop(THREE.LoopOnce);
+          zhangRig.take.clampWhenFinished = true;
+        }
+        m.traverse(function (o) { if (o.isBone && /Hand.?R/i.test(o.name)) zhangRig.hand = o; });
+      }, undefined, function () { /* 加载失败则保留空组，交互仍在 */ });
+    }
+    CUR.colliders.push({ minX: -44.5, maxX: -43.9, minZ: -6.98, maxZ: -6.38 });
+    /* 老张起身走动 / 去三楼男厕：全程使用同一个骨骼模型（sit ↔ walk），不再切方块人 */
+    const zWbCol = { minX: -44.48, maxX: -43.92, minZ: -6.9, maxZ: -6.46 };
+    CUR.colliders.push(zWbCol);
+    CUR.walkabouts.push({ key: 'zhang', idleG: zhangNpc, walkG: zhangNpc, col: zWbCol, mirror: true,
+      home: { x: -44.2 + TDX, z: -6.68 + TDZ, ry: 0 },
+      strollPts: [{ x: -44.2 + TDX, z: -6.68 + TDZ }, { x: -42.6 + TDX, z: -2.7 + TDZ }, { x: -45.6 + TDX, z: -2.5 + TDZ }],
+      toiletPts: [{ x: -44.2 + TDX, z: -6.68 + TDZ }, { x: -42.5 + TDX, z: -2.9 + TDZ }, { x: -41.75 + TDX, z: -1.7 },
+        { x: -41.3, z: -0.4 }, { x: -33.0, z: -0.4 }, { x: -33.0, z: -1.8 },
+        { x: -32.9, z: -3.2 }, { x: -33.95, z: -5.3 }],
+      speed: 0.72, hw: 0.28, hd: 0.22, state: 'idle', t: 34 + Math.random() * 30, idx: 0, dir: 1 });
+    const zhangWb = CUR.walkabouts[CUR.walkabouts.length - 1];
     plain({
       obj: zhangNpc, range: 2.6,
       prompt: function () {
+        if (zhangWb.state !== 'idle' &&
+            (G.state.zhangToilet === 'waiting' || G.state.zhangToilet === 'needPaper' || G.state.zhangToilet === 'given')) {
+          if (G.state.zhangToilet === 'given') return '老张 · 厕所里';
+          return G.state.paper > 0 ? '把纸递给老张' : '老张 · 厕所里';
+        }
         return (G.state.drink === 'coffee') ? '把咖啡端给老张' : '和张老师说话';
       },
       use: function () { G.talkZhang(); }
     });
 
-    /* 张赫伦（二维火柴人）：在自己工位（南排东端）后面来回踱步 */
-    const helenNpc = npcHelen(-44.2, -4.15, Math.PI);
-    const hCol = { minX: -44.36, maxX: -44.04, minZ: -4.23, maxZ: -4.07 };
+    /* 张赫伦（二维火柴人）：平时站在工位（南排东端）后面，概率来回踱步 */
+    CUR.group = room316Group;
+    const helenNpc = npcHelen(-41.6 + TDX, -4.9 + TDZ, -Math.PI / 2);
+    CUR.group = deskG;
+    const hCol = { minX: -41.76, maxX: -41.44, minZ: -4.98, maxZ: -4.82 };
     CUR.colliders.push(hCol);
-    CUR.patrols.push({
-      g: helenNpc, col: hCol,
-      pts: [{ x: -44.2, z: -4.15 }, { x: -42.9, z: -4.15 }],
-      idx: 0, dir: 1, wait: 1.6, speed: 0.6, hw: 0.16, hd: 0.08,
-      faceA: Math.PI, faceB: 0.3
-    });
+    CUR.walkabouts.push({ key: 'helen', idleG: helenNpc, walkG: helenNpc, col: hCol, mirror: true,
+      home: { x: -41.6 + TDX, z: -4.9 + TDZ, ry: -Math.PI / 2 },
+      strollPts: [{ x: -41.6 + TDX, z: -4.9 + TDZ }, { x: -41.6 + TDX, z: -6.3 + TDZ }],
+      toiletPts: null,
+      speed: 0.6, hw: 0.16, hd: 0.08, state: 'idle', t: 12 + Math.random() * 20, idx: 0, dir: 1 });
     plain({
       obj: helenNpc, range: 2.6,
       prompt: function () { return '和张赫伦说话'; },
@@ -2644,7 +3179,8 @@ window.World = (function () {
     // 他的电脑：南排东端工位，左屏 Steam 的《站狗》正在运行，右屏动漫壁纸
     const helenScr = new THREE.Mesh(new THREE.PlaneGeometry(0.492, 0.292),
       new THREE.MeshBasicMaterial({ map: TEX.steamDog }));
-    helenScr.position.set(-43.775, 1.035, -5.326);
+    helenScr.rotation.y = Math.PI / 2;
+    helenScr.position.set(-42.826, 1.035, -5.325);
     add(helenScr);
     plain({
       obj: helenScr, range: 2.6,
@@ -2655,7 +3191,8 @@ window.World = (function () {
     });
     const anime2 = new THREE.Mesh(new THREE.PlaneGeometry(0.492, 0.292),
       new THREE.MeshBasicMaterial({ map: TEX.animeDesk }));
-    anime2.position.set(-43.225, 1.035, -5.326); add(anime2);
+    anime2.rotation.y = Math.PI / 2;
+    anime2.position.set(-42.826, 1.035, -5.875); add(anime2);
 
     /* 虞佳慧学姐（坐姿）：西短边工位，头上有翅膀的异头 */
     const yuNpc = npcYu(-47.45, -5.6, Math.PI / 2);
@@ -2666,42 +3203,44 @@ window.World = (function () {
     });
 
     /* 咖啡机（张赫伦工位后面）+ 咖啡粉罐 */
-    const coffee = coffeeStation(-43.4, -3.7, Math.PI);
+    const coffee = coffeeStation(-41.35, -4.3, -Math.PI / 2);
     plain({
       obj: coffee, range: 2.4,
       prompt: function () { return G.coffeePrompt(); },
       use: function () { G.useCoffeeMachine(); }
     });
-    const jar = box(0.12, 0.16, 0.12, -43.62, 0.84, -3.75, M.paperOld, { unit: 0.4 });
+    const jar = box(0.12, 0.16, 0.12, -41.45, 0.84, -4.55, M.paperOld, { unit: 0.4 });
     plain({
       obj: jar, range: 2.2,
       prompt: function () { return G.state.ing.powder > 0 ? '咖啡粉罐 · 拿过了' : '拿咖啡粉'; },
       use: function () { G.takeIng('powder'); }
     });
 
-    /* 学姐工位后面：边桌 + 制冰机 + 小冰箱（饮料原料点） */
-    box(0.55, 0.72, 1.4, -48.0, 0.36, -4.2, M.woodDesk, { unit: 0.8, collide: true });
-    box(0.57, 0.04, 1.44, -48.0, 0.74, -4.2, M.dark, { uv: false, cast: false });
-    const iceBox = box(0.4, 0.4, 0.38, -48.0, 0.96, -4.55, M.white, { unit: 0.5 });
-    box(0.34, 0.05, 0.3, -48.0, 1.18, -4.55, M.dark, { uv: false, cast: false });
+    CUR.group = room316Group;
+    /* 学姐工位后面：边桌 + 制冰机 + 小冰箱（饮料原料点，西墙侧） */
+    box(0.55, 0.72, 1.4, -48.0, 0.36, -3.7, M.woodDesk, { unit: 0.8, collide: true });
+    box(0.57, 0.04, 1.44, -48.0, 0.74, -3.7, M.dark, { uv: false, cast: false });
+    const iceBox = box(0.4, 0.4, 0.38, -48.0, 0.96, -4.05, M.white, { unit: 0.5 });
+    box(0.34, 0.05, 0.3, -48.0, 1.18, -4.05, M.dark, { uv: false, cast: false });
     plain({
       obj: iceBox, range: 2.2,
       prompt: function () { return G.icePrompt(); },
       use: function () { G.useIceMaker(); }
     });
-    const fridge = box(0.5, 0.8, 0.5, -48.0, 0.4, -3.35, M.white, { unit: 0.6, collide: true });
-    box(0.04, 0.3, 0.03, -47.73, 0.55, -3.35, M.metalLight, { uv: false, cast: false });
+    const fridge = box(0.5, 0.8, 0.5, -48.0, 0.4, -2.85, M.white, { unit: 0.6, collide: true });
+    box(0.04, 0.3, 0.03, -47.73, 0.55, -2.85, M.metalLight, { uv: false, cast: false });
     plain({
       obj: fridge, range: 2.2,
       prompt: function () { return G.fridgePrompt(); },
       use: function () { G.useFridge(); }
     });
 
+    CUR.group = deskG;
     /* 水产的工位（北排最左）：左屏登录界面（密码在速写本上），右屏品红壁纸 */
     const pcScr = new THREE.Mesh(new THREE.PlaneGeometry(0.492, 0.292),
       new THREE.MeshBasicMaterial({ map: TEX.pcLogin }));
-    pcScr.rotation.y = Math.PI;
-    pcScr.position.set(-45.425, 1.035, -5.874);
+    pcScr.rotation.y = 0;
+    pcScr.position.set(-44.525, 1.035, -5.33);
     add(pcScr);
     CUR.pcScreen = pcScr;
     plain({
@@ -2711,28 +3250,29 @@ window.World = (function () {
     });
     const pinkScr = new THREE.Mesh(new THREE.PlaneGeometry(0.492, 0.292),
       new THREE.MeshBasicMaterial({ map: TEX.wallPink }));
-    pinkScr.rotation.y = Math.PI;
-    pinkScr.position.set(-45.975, 1.035, -5.874); add(pinkScr);
+    pinkScr.rotation.y = 0;
+    pinkScr.position.set(-45.075, 1.035, -5.33); add(pinkScr);
 
     /* 我桌上的木碗 / 茶里王 / 书立（照片 P1-P3） */
     const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.065, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
       new THREE.MeshStandardMaterial({ color: 0x9a5a30, roughness: 0.7, side: THREE.DoubleSide }));
-    bowl.position.set(-45.3, 0.825, -6.3); add(bowl);
-    box(0.1, 0.16, 0.07, -46.1, 0.84, -6.28,
+    bowl.position.set(-44.4, 0.825, -5.55); add(bowl);
+    box(0.1, 0.16, 0.07, -45.2, 0.84, -5.5,
       new THREE.MeshStandardMaterial({ color: 0x2e5c3a, roughness: 0.6 }), { uv: false });
     const bend = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.24, 0.2), M.dark);
-    bend.position.set(-45.05, 0.88, -6.3); add(bend);
+    bend.position.set(-44.15, 0.88, -5.55); add(bend);
     [0x3a5a7a, 0x2a2d33, 0x6a4a3a].forEach(function (bc, i) {
       const bk = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.22 - i * 0.02, 0.16),
         new THREE.MeshStandardMaterial({ color: bc, roughness: 0.8 }));
-      bk.position.set(-44.99 + i * 0.04, 0.87 - i * 0.01, -6.3);
+      bk.position.set(-44.09 + i * 0.04, 0.87 - i * 0.01, -5.55);
       bk.rotation.z = -0.06 * i; add(bk);
     });
 
+    CUR.group = room316Group;
     /* 杂物：纸箱、收纳箱、饮水机、垃圾桶、路由器 */
     box(0.5, 0.42, 0.5, -48.0, 0.21, -3.2, M.paperOld, { unit: 0.6, collide: true });
     box(0.44, 0.34, 0.44, -48.0, 0.58, -3.22, M.paperOld, { unit: 0.6 });
-    box(0.44, 0.34, 0.44, -47.35, 0.17, -3.75, M.paperOld, { unit: 0.6, collide: true });
+    box(0.44, 0.34, 0.44, -47.35, 0.17, -3.25, M.paperOld, { unit: 0.6, collide: true });
     box(0.56, 0.36, 0.4, -42.0, 0.18, -9.9, M.blueLight, { unit: 0.5, collide: true });
     box(0.34, 1.0, 0.34, -41.2, 0.5, -9.8, M.white, { unit: 0.5, collide: true });
     box(0.26, 0.3, 0.26, -41.2, 1.18, -9.8, M.glass, { uv: false });
@@ -2809,13 +3349,19 @@ window.World = (function () {
       }
       return g;
     }
+    CUR.group = deskG;
     // 中央长桌（两排工位之间的空当）
     clutter(-45.15, 0.76, -6.3, 'papers');
     clutter(-43.95, 0.76, -6.32, 'box');
     clutter(-45.12, 0.76, -4.9, 'calc');
     clutter(-44.02, 0.76, -4.88, 'tissue');
-    clutter(-43.02, 0.76, -4.92, 'pad');
+    clutter(-43.55, 0.76, -6.30, 'pad');
     clutter(-42.98, 0.76, -6.25, 'cup');
+    CUR.group = room316Group;
+    for (let dci = deskColStart; dci < CUR.colliders.length; dci++) {
+      const dc = CUR.colliders[dci];
+      dc.minX += TDX; dc.maxX += TDX; dc.minZ += TDZ; dc.maxZ += TDZ;
+    }
     // 北墙窗下桌
     clutter(-46.35, 0.76, -9.62, 'cup');
     clutter(-43.85, 0.76, -9.66, 'papers');
@@ -2872,28 +3418,70 @@ window.World = (function () {
     }
     tube(-47.2, 2.92, -3.4, { w: 1.2, on: false, flick: 0.4 });
 
-    /* 316 的推拉玻璃门（走廊尽头、楼梯前拓宽处）+ 整排玻璃隔断 */
-    CUR.doors.s316 = makeDoor({
-      x: -41.8, z: CZ1, ry: 0, w: 1.0, key: 's316', win: false,
-      label: '316 训练队', name: '', sub: '', mat: M.frameWhite, swing: 0
-    });
+    /* 316 的玻璃折叠门（走廊尽头、楼梯前拓宽处）：白铝框 + 磨砂玻璃多折门扇，
+       开门时各门板绕铰链之字形折叠收到走廊一侧 + 整排玻璃隔断 */
     (function () {
-      const d = CUR.doors.s316;
-      // 门扇：白框 + 磨砂玻璃 + 竖长拉手 + 「别撞我」贴纸
-      const gl = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.86),
-        new THREE.MeshStandardMaterial({
-          color: 0xcfdde2, roughness: 0.1, metalness: 0.08,
-          transparent: true, opacity: 0.32, side: THREE.DoubleSide
-        }));
-      gl.position.set(0.5, 0.1, 0.045); d.leaf.add(gl);
-      const hb = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.6, 0.035), M.metalLight);
-      hb.position.set(0.88, 0, 0.07); d.leaf.add(hb);
-      const st = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3),
-        new THREE.MeshBasicMaterial({ map: TEX.glassWarn, transparent: true, side: THREE.DoubleSide }));
-      st.position.set(0.5, -0.3, 0.06); d.leaf.add(st);
-      // 推拉门：开门 = 门扇滑向西侧固定扇后面
-      d.slideFrom = d.leaf.position.x;
-      d.slideTo = d.slideFrom - 1.02;
+      const dX = -41.8, dZ = CZ1, dW = 1.0, dH = 2.1, N = 4, pw = dW / N;
+      // 白色铝门框：两侧立柱 + 顶部轨道 + 底部导向轨
+      box(0.07, dH + 0.1, 0.24, dX - 0.035, (dH + 0.1) / 2, dZ, M.frameWhite, { uv: false, cast: false });
+      box(0.07, dH + 0.1, 0.24, dX + dW + 0.035, (dH + 0.1) / 2, dZ, M.frameWhite, { uv: false, cast: false });
+      box(dW + 0.14, 0.09, 0.24, dX + dW / 2, dH + 0.045, dZ, M.frameWhite, { uv: false, cast: false });
+      box(dW + 0.1, 0.03, 0.1, dX + dW / 2, 0.015, dZ, M.frameWhite, { uv: false, cast: false });
+      // 门扇：N 块玻璃门板，铰链首尾相连串成折叠链
+      const leaf = new THREE.Group();
+      leaf.position.set(dX, dH / 2, dZ);
+      add(leaf);
+      const glassMat = new THREE.MeshStandardMaterial({
+        color: 0xcfdde2, roughness: 0.1, metalness: 0.08,
+        transparent: true, opacity: 0.32, side: THREE.DoubleSide
+      });
+      const panels = [];
+      let parent = leaf;
+      for (let i = 0; i < N; i++) {
+        const piv = new THREE.Group();
+        piv.position.set(i === 0 ? 0 : pw, 0, 0);
+        parent.add(piv); parent = piv;
+        panels.push(piv);
+        const gl = new THREE.Mesh(new THREE.PlaneGeometry(pw - 0.05, dH - 0.1), glassMat);
+        gl.position.set(pw / 2, 0, 0); piv.add(gl);
+        const bar = function (bw, bh, px, py) {
+          const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.045), M.frameWhite);
+          b.position.set(px, py, 0); piv.add(b);
+        };
+        bar(pw, 0.05, pw / 2, dH / 2 - 0.025);      // 上框
+        bar(pw, 0.05, pw / 2, -dH / 2 + 0.025);     // 下框
+        bar(0.05, dH, 0.025, 0);                    // 左挺
+        bar(0.05, dH, pw - 0.025, 0);               // 右挺
+        if (i === 0) {
+          // 竖长拉手（第一扇的开启侧）
+          const hb = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.55, 0.03), M.metalLight);
+          hb.position.set(0.02, 0, 0.06); piv.add(hb);
+        }
+        if (i === 1) {
+          // 「别撞我」贴纸
+          const st = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.26),
+            new THREE.MeshBasicMaterial({ map: TEX.glassWarn, transparent: true, side: THREE.DoubleSide }));
+          st.position.set(pw / 2, -0.25, 0.03); piv.add(st);
+        }
+      }
+      // 碰撞盒（关门挡路，开门放行；走 316 统一的镜像平移）
+      const col = {
+        minX: dX - 0.08, maxX: dX + dW + 0.08,
+        minZ: dZ - 0.08, maxZ: dZ + 0.08, off: false
+      };
+      CUR.colliders.push(col);
+      const d = {
+        leaf, col, open: false, locked: false, w: dW, h: dH,
+        baseRy: 0, swing: 0, label: '316 训练队', key: 's316',
+        foldPanels: panels, foldAngle: 1.45
+      };
+      CUR.doors.push(d);
+      CUR.doors.s316 = d;
+      plain({
+        obj: leaf, range: 3.2, door: d,
+        prompt: function () { return d.open ? '关上 · 316 训练队' : '打开 · 316 训练队'; },
+        use: function () { toggleDoor(d); }
+      });
     })();
     // 玻璃隔断 + 「别撞我!!!我是玻璃」贴纸（照片 P10/P11：走廊侧一整面玻璃墙）
     const warnMat = new THREE.MeshBasicMaterial({ map: TEX.glassWarn, transparent: true, side: THREE.DoubleSide });
@@ -2929,7 +3517,9 @@ window.World = (function () {
     const col316End = CUR.colliders.length;
     for (let ci = col316Start; ci < col316End; ci++) {
       const cc = CUR.colliders[ci];
-      cc.minX += DX316; cc.maxX += DX316;
+      const nx1 = -cc.maxX - 26.4, nx2 = -cc.minX - 26.4;
+      const nz1 = -cc.maxZ, nz2 = -cc.minZ;
+      cc.minX = nx1; cc.maxX = nx2; cc.minZ = nz1; cc.maxZ = nz2;
     }
     // 训练室不经过 mirror3 的 traverse，单面 Plane 改成双面避免从室内/走廊某侧看不见
     room316Group.traverse(function (o) {
@@ -3138,7 +3728,7 @@ window.World = (function () {
     // 楼梯口触发器留在走廊原位；316 门口事件跟着训练室搬到东端北侧
     CUR.triggers.push({ x: -39.8, z: 1.0, r: 2.2, once: true, fn: () => G.stairEvent3F() });
     CUR.triggers.push({ x: 11.2, z: 0.4, r: 2.4, once: true, fn: () => G.stairEvent3F() });
-    CUR.triggers.push({ x: 7.7, z: -0.5, r: 1.5, once: true, fn: () => G.classDoorEvent() });
+    CUR.triggers.push({ x: 14.9, z: 0.5, r: 1.5, once: true, fn: () => G.classDoorEvent() });
 
     // 楼梯落点不变（楼梯没动）
     CUR.spawn = { x: -39.8, z: 2.6, yaw: 0, pitch: 0 };
@@ -3153,21 +3743,7 @@ window.World = (function () {
       c.minZ = -hi; c.maxZ = -lo;
     }
 
-    /* ---- 楼梯口拓宽区的活动室角（东楼梯平台东侧：白色圆桌 + 红色宴会椅） ----
-       走廊在楼梯前拓宽出一段，左边（北侧）是 316 的玻璃墙，右边就是这个活动室角。 */
-    (function () {
-      foldingRound(13.05, 2.05, 0.55);
-      const seats = [[12.35, 2.05, Math.PI / 2], [13.05, 1.35, 0], [13.75, 2.05, -Math.PI / 2], [13.05, 2.75, Math.PI]];
-      seats.forEach(function (s) { banquetChair(s[0], s[1], s[2], M.chairRed); });
-      // 桌上的纸杯和资料
-      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.035, 0.1, 10), M.white);
-      cup.position.set(12.9, 0.8, 1.95); add(cup);
-      box(0.24, 0.04, 0.3, 13.25, 0.77, 2.2, M.paperOld, { unit: 0.5, cast: false });
-      // 东墙挂牌
-      const actSign = flat('活 动 室', 1.1, 0.3, '#7a2a20');
-      actSign.rotation.y = -Math.PI / 2;
-      actSign.position.set(13.92, 2.2, 2.05); add(actSign);
-    })();
+    /* ---- 楼梯口拓宽区：活动室角已按需求移除，保持楼梯平台空敞 ---- */
 
     // scale.z = -1 会把单面 plane 翻成背面、文字贴图左右镜像；
     // 逐物体克隆材质改双面，并把 canvas 文字贴图水平翻转回来。
@@ -3505,38 +4081,38 @@ window.World = (function () {
     const flip = (x1 < 0);
 
     // 井壁：东西两侧 + 后墙，一通到顶
-    wall(x1, 1.4, x1, 7.4, { h: TOP });
-    wall(x2, 1.4, x2, 7.4, { h: TOP });
-    wall(x1, 7.4, x2, 7.4, { h: TOP });
+    wall(x1, 1.4, x1, 8.6, { h: TOP });
+    wall(x2, 1.4, x2, 8.6, { h: TOP });
+    wall(x1, 8.6, x2, 8.6, { h: TOP });
     // 井顶
-    box(W, 0.2, 6.2, cx, TOP + 0.1, 4.4, M.ceil, { unit: 2 });
+    box(W, 0.2, 7.2, cx, TOP + 0.1, 5.0, M.ceil, { unit: 2 });
 
     for (let i = 0; i < 4; i++) {
       const L = i * WALL_H;
 
       // 到达平台（z 1.4~3.4）＝ 这一层的楼梯口地面，铺木地板
       box(W, 0.2, 2.0, cx, L - 0.1, 2.4, M.floor, { unit: 1.2 });
-      // 中间休息平台（z 6.3~7.4，高半层）—— 照片里是木地板
-      box(W, 0.2, 1.15, cx, L + 1.6, 6.85, M.woodFloor, { unit: 1.6 });
+      // 中间休息平台（z 5.8~8.6，高半层，进深约等于跑宽的正方形转弯区）—— 照片里是木地板
+      box(W, 0.2, 2.8, cx, L + 1.6, 7.2, M.woodFloor, { unit: 1.6 });
 
       // 两跑宽度随楼梯井宽度自适应，始终相接、不留缝
       const runW = W / 2 - 0.02;
-      // A 跑：西侧，z 3.4→6.3 上升半层
+      // A 跑：西侧，z 3.4→5.8 上升半层
       const ax = x1 + W / 4;
       for (let s2 = 0; s2 < 10; s2++) {
-        const z = 3.4 + s2 * 0.29 + 0.145;
+        const z = 3.4 + s2 * 0.24 + 0.12;
         const y = L + (s2 + 1) * 0.17;
-        box(runW, 0.17, 0.29, ax, y - 0.085, z, M.stair, { unit: 0.7 });
+        box(runW, 0.17, 0.245, ax, y - 0.085, z, M.stair, { unit: 0.7 });
         // 深灰防滑条（踏面前沿）
-        box(runW - 0.04, 0.022, 0.055, ax, y + 0.006, 3.4 + s2 * 0.29 + 0.028, M.nose, { uv: false, cast: false });
+        box(runW - 0.04, 0.022, 0.055, ax, y + 0.006, 3.4 + s2 * 0.24 + 0.028, M.nose, { uv: false, cast: false });
       }
-      // B 跑：东侧，z 3.4→6.3 下降半层（往上走时是从 6.3 走到 3.4）
+      // B 跑：东侧，z 3.4→5.8 下降半层（往上走时是从 5.8 走到 3.4）
       const bx2 = x2 - W / 4;
       for (let s2 = 0; s2 < 10; s2++) {
-        const z = 3.4 + s2 * 0.29 + 0.145;
+        const z = 3.4 + s2 * 0.24 + 0.12;
         const y = L + 3.4 - s2 * 0.17;
-        box(runW, 0.17, 0.29, bx2, y - 0.085, z, M.stair, { unit: 0.7 });
-        box(runW - 0.04, 0.022, 0.055, bx2, y + 0.006, 3.4 + s2 * 0.29 + 0.262, M.nose, { uv: false, cast: false });
+        box(runW, 0.17, 0.245, bx2, y - 0.085, z, M.stair, { unit: 0.7 });
+        box(runW - 0.04, 0.022, 0.055, bx2, y + 0.006, 3.4 + s2 * 0.24 + 0.212, M.nose, { uv: false, cast: false });
       }
 
       // 小心台阶警示条（两跑最下面三级，和照片一样）
@@ -3556,16 +4132,16 @@ window.World = (function () {
         add(w);
       }
       for (let s2 = 0; s2 < 3; s2++) {
-        warnAt(ax, L + (s2 + 1) * 0.17, 3.4 + s2 * 0.29 + 0.17);
-        warnFace(ax, L + (s2 + 1) * 0.17 - 0.085, 3.4 + s2 * 0.29 - 0.004, Math.PI);
+        warnAt(ax, L + (s2 + 1) * 0.17, 3.4 + s2 * 0.24 + 0.14);
+        warnFace(ax, L + (s2 + 1) * 0.17 - 0.085, 3.4 + s2 * 0.24 - 0.004, Math.PI);
         const sb = 9 - s2;
-        warnAt(bx2, L + 3.4 - sb * 0.17, 3.4 + sb * 0.29 + 0.13);
-        warnFace(bx2, L + 3.4 - sb * 0.17 - 0.085, 3.4 + sb * 0.29 + 0.294, 0);
+        warnAt(bx2, L + 3.4 - sb * 0.17, 3.4 + sb * 0.24 + 0.11);
+        warnFace(bx2, L + 3.4 - sb * 0.17 - 0.085, 3.4 + sb * 0.24 + 0.244, 0);
       }
 
       /* ---- 不锈钢扶手：中间一道（两跑共用）+ 两侧靠墙一道，立柱落地 ---- */
-      const slope = Math.atan2(1.7, 2.9);
-      const railLen = Math.hypot(1.7, 2.9) + 0.02;
+      const slope = Math.atan2(1.7, 2.4);
+      const railLen = Math.hypot(1.7, 2.4) + 0.02;
       function railRun(rx, x0, z0, z1, high) {
         // high(z) = 踏面 + 0.95
         const y0 = high(z0), y1 = high(z1);
@@ -3602,41 +4178,41 @@ window.World = (function () {
         }
       }
       // A 跑：靠墙（x1） + 中间（x1+W/2）
-      railRun(x1 + 0.10, x1, 3.42, 6.28, function (z) { return L + (z - 3.4) / 2.9 * 1.7 + 0.95; });
-      railRun(x1 + W / 2 - 0.02, x1, 3.42, 6.28, function (z) { return L + (z - 3.4) / 2.9 * 1.7 + 0.95; });
+      railRun(x1 + 0.10, x1, 3.42, 5.78, function (z) { return L + (z - 3.4) / 2.4 * 1.7 + 0.95; });
+      railRun(x1 + W / 2 - 0.02, x1, 3.42, 5.78, function (z) { return L + (z - 3.4) / 2.4 * 1.7 + 0.95; });
       // B 跑：中间（x2-W/2） + 靠墙（x2）
-      railRun(x2 - W / 2 + 0.02, x2, 3.42, 6.28, function (z) { return L + 3.4 - (z - 3.4) / 2.9 * 1.7 + 0.95; });
-      railRun(x2 - 0.10, x2, 3.42, 6.28, function (z) { return L + 3.4 - (z - 3.4) / 2.9 * 1.7 + 0.95; });
+      railRun(x2 - W / 2 + 0.02, x2, 3.42, 5.78, function (z) { return L + 3.4 - (z - 3.4) / 2.4 * 1.7 + 0.95; });
+      railRun(x2 - 0.10, x2, 3.42, 5.78, function (z) { return L + 3.4 - (z - 3.4) / 2.4 * 1.7 + 0.95; });
       // 休息平台上的水平扶手（贴后墙）+ 支柱
       for (const yy of [L + 1.7 + 0.95]) {
         const hr = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, W - 0.4, 10), M.rail);
         hr.rotation.z = Math.PI / 2;
-        hr.position.set(cx, yy, 7.28);
+        hr.position.set(cx, yy, 8.48);
         add(hr);
         for (const px of [cx - W / 2 + 0.4, cx, cx + W / 2 - 0.4]) {
           const bp = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.95, 8), M.rail);
-          bp.position.set(px, yy - 0.475, 7.28);
+          bp.position.set(px, yy - 0.475, 8.48);
           add(bp);
         }
       }
 
       // 楼梯底板（从下面看不再是悬空的踏步）
-      const soffA = new THREE.Mesh(new THREE.BoxGeometry(runW, 0.1, 3.46), M.concrete);
+      const soffA = new THREE.Mesh(new THREE.BoxGeometry(runW, 0.1, 3.0), M.concrete);
       soffA.rotation.x = -slope;
-      soffA.position.set(ax, L + 0.85 - 0.24, 4.85);
+      soffA.position.set(ax, L + 0.85 - 0.24, 4.6);
       soffA.receiveShadow = true; add(soffA);
-      const soffB = new THREE.Mesh(new THREE.BoxGeometry(runW, 0.1, 3.46), M.concrete);
+      const soffB = new THREE.Mesh(new THREE.BoxGeometry(runW, 0.1, 3.0), M.concrete);
       soffB.rotation.x = slope;
-      soffB.position.set(bx2, L + 3.4 - 0.85 - 0.24, 4.85);
+      soffB.position.set(bx2, L + 3.4 - 0.85 - 0.24, 4.6);
       soffB.receiveShadow = true; add(soffB);
 
       // 休息平台上的窗（绿色窗框，对着外墙）
       const wf = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.15, 1.15), M.greenFrame || M.frameWhite);
-      wf.position.set(ox + (flip ? 0.04 : -0.04), L + 2.35, 6.85);
+      wf.position.set(ox + (flip ? 0.04 : -0.04), L + 2.35, 7.2);
       add(wf);
       const wg = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0),
         new THREE.MeshBasicMaterial({ color: 0x9fc4c0 }));
-      wg.position.set(ox + (flip ? 0.1 : -0.1), L + 2.35, 6.85);
+      wg.position.set(ox + (flip ? 0.1 : -0.1), L + 2.35, 7.2);
       wg.rotation.y = flip ? Math.PI / 2 : -Math.PI / 2;
       add(wg);
 
@@ -3661,10 +4237,10 @@ window.World = (function () {
       for (let i = 0; i < 4; i++) {
         const L = i * WALL_H;
         if (z >= 1.4 && z <= 3.45 && x >= x1 && x <= x2) push(L);
-        if (z >= 6.3 && z <= 7.45 && x >= x1 && x <= x2) push(L + 1.7);
-        if (z >= 3.4 && z <= 6.3) {
-          if (x >= x1 && x <= x1 + half) push(L + (z - 3.4) / 2.9 * 1.7);
-          if (x >= x2 - half && x <= x2) push(L + 3.4 - (z - 3.4) / 2.9 * 1.7);
+        if (z >= 5.8 && z <= 8.65 && x >= x1 && x <= x2) push(L + 1.7);
+        if (z >= 3.4 && z <= 5.8) {
+          if (x >= x1 && x <= x1 + half) push(L + (z - 3.4) / 2.4 * 1.7);
+          if (x >= x2 - half && x <= x2) push(L + 3.4 - (z - 3.4) / 2.4 * 1.7);
         }
       }
     }
@@ -3676,7 +4252,7 @@ window.World = (function () {
   function newFloor(n) {
     const c = {
       n, group: new THREE.Group(), colliders: [], interacts: [],
-      lamps: [], doors: [], triggers: [], fans: [], patrols: []
+      lamps: [], doors: [], triggers: [], fans: [], patrols: [], walkabouts: []
     };
     c.group.position.y = (n - 1) * WALL_H;
     scene.add(c.group);
@@ -3686,7 +4262,7 @@ window.World = (function () {
 
   const api = {
     floors: STATE.floors,
-    colliders: [], interacts: [], lamps: [], doors: [], triggers: [], patrols: [],
+    colliders: [], interacts: [], lamps: [], doors: [], triggers: [], patrols: [], walkabouts: [],
     current: 2,
     showFloor: function (n) {
       const f = STATE.floors[n];
@@ -3699,6 +4275,7 @@ window.World = (function () {
       api.doors = f.doors;
       api.triggers = f.triggers;
       api.patrols = f.patrols;
+      api.walkabouts = f.walkabouts;
       api.spawn = f.spawn;
     },
     setFloor: function (n) {
@@ -3713,8 +4290,43 @@ window.World = (function () {
       api.doors = f.doors;
       api.triggers = f.triggers;
       api.patrols = f.patrols;
+      api.walkabouts = f.walkabouts;
       api.spawn = f.spawn;
       return f.spawn;
+    },
+    tickRigs: function (dt) { if (zhangRig && zhangRig.mixer) zhangRig.mixer.update(dt); },
+    toggleDoor: toggleDoor,
+    showRewardIPad: function () { if (rewardIPadG && rewardIPadRec) { rewardIPadG.visible = true; rewardIPadRec.hidden = false; rewardIPadRec.taken = false; } },
+    hideRewardIPad: function () { if (rewardIPadG && rewardIPadRec) { rewardIPadG.visible = false; rewardIPadRec.hidden = true; rewardIPadRec.taken = true; } },
+    zhangPlayTake: function () {
+      if (zhangRig && zhangRig.take) zhangRig.take.reset().fadeIn(0.2).play();
+    },
+    setZhangWalk: function (on) {
+      if (!zhangRig || !zhangRig.walk || !zhangRig.sit) return;
+      if (on) {
+        zhangRig.sit.fadeOut(0.25);
+        zhangRig.walk.reset().fadeIn(0.25).play();
+      } else {
+        zhangRig.walk.fadeOut(0.25);
+        zhangRig.sit.reset().fadeIn(0.25).play();
+      }
+    },
+    zhangTakeCoffee: function () {
+      const r = zhangRig;
+      if (!r || !r.take || r.took) return;
+      r.took = true;
+      r.take.reset().fadeIn(0.25).play();
+      setTimeout(function () {
+        if (!r.hand || r.mug) return;
+        const mug = new THREE.Group();
+        mug.add(new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.028, 0.065, 12), M.white));
+        const ear = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.006, 6, 10), M.white);
+        ear.position.x = 0.036; mug.add(ear);
+        mug.position.set(0, 0.09, 0.01);
+        mug.rotation.x = Math.PI / 2;
+        r.hand.add(mug);
+        r.mug = mug;
+      }, 750);
     },
     setPower: function () {
       for (const k in STATE.floors) STATE.floors[k].lamps.forEach(l => { l.on = true; });

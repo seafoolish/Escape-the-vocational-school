@@ -2023,7 +2023,13 @@
       d.anim.t += dt;
       const k = Math.min(1, d.anim.t / d.anim.dur);
       const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-      if (d.slideFrom !== undefined) {
+      if (d.foldPanels) {
+        // 折叠门：各门板绕铰链交替正反向旋转，之字形折叠
+        const p = d.open ? e : 1 - e;
+        for (let i = 0; i < d.foldPanels.length; i++) {
+          d.foldPanels[i].rotation.y = (i % 2 === 0 ? 1 : -1) * (d.foldAngle || 1.45) * p;
+        }
+      } else if (d.slideFrom !== undefined) {
         // 推拉门：门扇沿墙滑动
         d.leaf.position.x = d.slideFrom + (d.slideTo - d.slideFrom) * (d.open ? e : 1 - e);
       } else {

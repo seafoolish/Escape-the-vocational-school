@@ -3418,28 +3418,70 @@ window.World = (function () {
     }
     tube(-47.2, 2.92, -3.4, { w: 1.2, on: false, flick: 0.4 });
 
-    /* 316 的推拉玻璃门（走廊尽头、楼梯前拓宽处）+ 整排玻璃隔断 */
-    CUR.doors.s316 = makeDoor({
-      x: -41.8, z: CZ1, ry: 0, w: 1.0, key: 's316', win: false,
-      label: '316 训练队', name: '', sub: '', mat: M.frameWhite, swing: 0
-    });
+    /* 316 的玻璃折叠门（走廊尽头、楼梯前拓宽处）：白铝框 + 磨砂玻璃多折门扇，
+       开门时各门板绕铰链之字形折叠收到走廊一侧 + 整排玻璃隔断 */
     (function () {
-      const d = CUR.doors.s316;
-      // 门扇：白框 + 磨砂玻璃 + 竖长拉手 + 「别撞我」贴纸
-      const gl = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.86),
-        new THREE.MeshStandardMaterial({
-          color: 0xcfdde2, roughness: 0.1, metalness: 0.08,
-          transparent: true, opacity: 0.32, side: THREE.DoubleSide
-        }));
-      gl.position.set(0.5, 0.1, 0.045); d.leaf.add(gl);
-      const hb = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.6, 0.035), M.metalLight);
-      hb.position.set(0.88, 0, 0.07); d.leaf.add(hb);
-      const st = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3),
-        new THREE.MeshBasicMaterial({ map: TEX.glassWarn, transparent: true, side: THREE.DoubleSide }));
-      st.position.set(0.5, -0.3, 0.06); d.leaf.add(st);
-      // 推拉门：开门 = 门扇滑向西侧固定扇后面
-      d.slideFrom = d.leaf.position.x;
-      d.slideTo = d.slideFrom - 1.02;
+      const dX = -41.8, dZ = CZ1, dW = 1.0, dH = 2.1, N = 4, pw = dW / N;
+      // 白色铝门框：两侧立柱 + 顶部轨道 + 底部导向轨
+      box(0.07, dH + 0.1, 0.24, dX - 0.035, (dH + 0.1) / 2, dZ, M.frameWhite, { uv: false, cast: false });
+      box(0.07, dH + 0.1, 0.24, dX + dW + 0.035, (dH + 0.1) / 2, dZ, M.frameWhite, { uv: false, cast: false });
+      box(dW + 0.14, 0.09, 0.24, dX + dW / 2, dH + 0.045, dZ, M.frameWhite, { uv: false, cast: false });
+      box(dW + 0.1, 0.03, 0.1, dX + dW / 2, 0.015, dZ, M.frameWhite, { uv: false, cast: false });
+      // 门扇：N 块玻璃门板，铰链首尾相连串成折叠链
+      const leaf = new THREE.Group();
+      leaf.position.set(dX, dH / 2, dZ);
+      add(leaf);
+      const glassMat = new THREE.MeshStandardMaterial({
+        color: 0xcfdde2, roughness: 0.1, metalness: 0.08,
+        transparent: true, opacity: 0.32, side: THREE.DoubleSide
+      });
+      const panels = [];
+      let parent = leaf;
+      for (let i = 0; i < N; i++) {
+        const piv = new THREE.Group();
+        piv.position.set(i === 0 ? 0 : pw, 0, 0);
+        parent.add(piv); parent = piv;
+        panels.push(piv);
+        const gl = new THREE.Mesh(new THREE.PlaneGeometry(pw - 0.05, dH - 0.1), glassMat);
+        gl.position.set(pw / 2, 0, 0); piv.add(gl);
+        const bar = function (bw, bh, px, py) {
+          const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.045), M.frameWhite);
+          b.position.set(px, py, 0); piv.add(b);
+        };
+        bar(pw, 0.05, pw / 2, dH / 2 - 0.025);      // 上框
+        bar(pw, 0.05, pw / 2, -dH / 2 + 0.025);     // 下框
+        bar(0.05, dH, 0.025, 0);                    // 左挺
+        bar(0.05, dH, pw - 0.025, 0);               // 右挺
+        if (i === 0) {
+          // 竖长拉手（第一扇的开启侧）
+          const hb = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.55, 0.03), M.metalLight);
+          hb.position.set(0.02, 0, 0.06); piv.add(hb);
+        }
+        if (i === 1) {
+          // 「别撞我」贴纸
+          const st = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.26),
+            new THREE.MeshBasicMaterial({ map: TEX.glassWarn, transparent: true, side: THREE.DoubleSide }));
+          st.position.set(pw / 2, -0.25, 0.03); piv.add(st);
+        }
+      }
+      // 碰撞盒（关门挡路，开门放行；走 316 统一的镜像平移）
+      const col = {
+        minX: dX - 0.08, maxX: dX + dW + 0.08,
+        minZ: dZ - 0.08, maxZ: dZ + 0.08, off: false
+      };
+      CUR.colliders.push(col);
+      const d = {
+        leaf, col, open: false, locked: false, w: dW, h: dH,
+        baseRy: 0, swing: 0, label: '316 训练队', key: 's316',
+        foldPanels: panels, foldAngle: 1.45
+      };
+      CUR.doors.push(d);
+      CUR.doors.s316 = d;
+      plain({
+        obj: leaf, range: 3.2, door: d,
+        prompt: function () { return d.open ? '关上 · 316 训练队' : '打开 · 316 训练队'; },
+        use: function () { toggleDoor(d); }
+      });
     })();
     // 玻璃隔断 + 「别撞我!!!我是玻璃」贴纸（照片 P10/P11：走廊侧一整面玻璃墙）
     const warnMat = new THREE.MeshBasicMaterial({ map: TEX.glassWarn, transparent: true, side: THREE.DoubleSide });
