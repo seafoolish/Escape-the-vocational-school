@@ -3131,8 +3131,10 @@ window.World = (function () {
         const sitC = THREE.AnimationClip.findByName(clips, 'sit');
         const takeC = THREE.AnimationClip.findByName(clips, 'take');
         const walkC = THREE.AnimationClip.findByName(clips, 'walk');
-        if (sitC) { zhangRig.sit = zhangRig.mixer.clipAction(sitC); zhangRig.sit.play(); }
-        if (walkC) zhangRig.walk = zhangRig.mixer.clipAction(walkC);
+        if (sitC) { zhangRig.sit = zhangRig.mixer.clipAction(sitC); zhangRig.sit.play(); zhangRig._mode = 'sit'; }
+        if (walkC) { zhangRig.walk = zhangRig.mixer.clipAction(walkC); zhangRig.walk.timeScale = 1.12; }
+        const squatC = THREE.AnimationClip.findByName(clips, 'squat');
+        if (squatC) zhangRig.squat = zhangRig.mixer.clipAction(squatC);
         if (takeC) {
           zhangRig.take = zhangRig.mixer.clipAction(takeC);
           zhangRig.take.setLoop(THREE.LoopOnce);
@@ -3150,7 +3152,7 @@ window.World = (function () {
       strollPts: [{ x: -44.2 + TDX, z: -6.68 + TDZ }, { x: -42.6 + TDX, z: -2.7 + TDZ }, { x: -45.6 + TDX, z: -2.5 + TDZ }],
       toiletPts: [{ x: -44.2 + TDX, z: -6.68 + TDZ }, { x: -42.5 + TDX, z: -2.9 + TDZ }, { x: -41.75 + TDX, z: -1.7 },
         { x: -41.3, z: -0.4 }, { x: -33.0, z: -0.4 }, { x: -33.0, z: -1.8 },
-        { x: -32.9, z: -3.2 }, { x: -33.95, z: -5.3 }],
+        { x: -32.85, z: -5.32 }, { x: -34.06, z: -5.32 }],
       speed: 0.72, hw: 0.28, hd: 0.22, state: 'idle', t: 34 + Math.random() * 30, idx: 0, dir: 1 });
     const zhangWb = CUR.walkabouts[CUR.walkabouts.length - 1];
     plain({
@@ -4307,15 +4309,27 @@ window.World = (function () {
     zhangPlayTake: function () {
       if (zhangRig && zhangRig.take) zhangRig.take.reset().fadeIn(0.2).play();
     },
-    setZhangWalk: function (on) {
-      if (!zhangRig || !zhangRig.walk || !zhangRig.sit) return;
-      if (on) {
-        zhangRig.sit.fadeOut(0.25);
-        zhangRig.walk.reset().fadeIn(0.25).play();
-      } else {
-        zhangRig.walk.fadeOut(0.25);
-        zhangRig.sit.reset().fadeIn(0.25).play();
+    setZhangMode: function (mode) {
+      if (!zhangRig || !zhangRig.mixer) return;
+      if (zhangRig._mode === mode) return;
+      const next = zhangRig[mode];
+      if (!next) return;
+      const dur = mode === 'squat' ? 0.45 : 0.3;
+      zhangRig._mode = mode;
+      if (zhangRig.take) zhangRig.take.fadeOut(dur);
+      for (const k of ['sit', 'walk', 'squat']) {
+        const a = zhangRig[k];
+        if (!a) continue;
+        if (a === next) {
+          a.setLoop(THREE.LoopRepeat, Infinity);
+          a.reset().fadeIn(dur).play();
+        } else if (a.isRunning()) {
+          a.fadeOut(dur);
+        }
       }
+    },
+    setZhangWalk: function (on) {
+      api.setZhangMode(on ? 'walk' : 'sit');
     },
     zhangTakeCoffee: function () {
       const r = zhangRig;

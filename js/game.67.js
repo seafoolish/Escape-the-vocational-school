@@ -2300,6 +2300,7 @@
             addHint('zhang_reward', '老张似乎有什么东西要作为奖赏给你，去 316 看看吧');
             setObjective('老张似乎有什么东西要作为奖赏给你，去 316 看看吧');
             say('隔间门「咔哒」一声开了，老张冲你挤了挤眼：<br>「够意思！你先回 316，我给你拿个好东西。」', 6400);
+            if (w.key === 'zhang' && world.setZhangWalk) world.setZhangWalk(true);
             w.state = 'toiletBack'; w.dir = -1; w.idx = w.pts.length - 1;
           }
           continue;
@@ -2311,6 +2312,7 @@
         }
         if (w.t <= 0) {
           state.zhangToilet = 'none';
+          if (w.key === 'zhang' && world.setZhangWalk) world.setZhangWalk(true);
           w.state = 'toiletBack'; w.dir = -1; w.idx = w.pts.length - 1;
         }
         continue;
@@ -2323,8 +2325,15 @@
         if (w.state === 'toiletGo' && w.idx === w.pts.length - 1) {
           w.state = 'toiletWait'; w.t = 150;
           state.zhangToilet = 'waiting';
-          if (w.key === 'zhang') sendZhangPaperMsg();
-          w.walkG.rotation.y = Math.PI;
+          w.walkG.position.x = tgt.x; w.walkG.position.z = tgt.z;
+          if (w.key === 'zhang') {
+            sendZhangPaperMsg();
+            // 蹲到 2 号隔间蹲坑上，面朝隔间门（ry = home.ry = 0）
+            w.walkG.rotation.y = w.home.ry;
+            if (world.setZhangMode) world.setZhangMode('squat');
+          } else {
+            w.walkG.rotation.y = Math.PI;
+          }
           if (world.toggleDoor) {
             w.walkG.getWorldPosition(doorTmpV);
             for (const r of world.interacts) {
