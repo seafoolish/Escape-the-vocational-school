@@ -1689,6 +1689,7 @@
       return;
     }
     const k = e.key.toLowerCase();
+    if (e.repeat && (k === 'e' || k === 'f' || k === 't' || k === 'i' || e.code === 'Space')) return;
     if (k === 'w' || k === 'arrowup') keys.w = true;
     if (k === 's' || k === 'arrowdown') keys.s = true;
     if (k === 'a' || k === 'arrowleft') keys.a = true;
@@ -2289,7 +2290,7 @@
                 const dr = r.door;
                 if (!dr || !dr.stall || dr.open || dr.anim) continue;
                 dr.leaf.getWorldPosition(w._doorV || (w._doorV = new THREE.Vector3()));
-                if (w._doorV.distanceToSquared(doorTmpV) < 0.81) world.toggleDoor(dr);
+                if (w._doorV.distanceToSquared(doorTmpV) < 0.81) world.toggleDoor(dr, true);
               }
             }
             state.zhangToilet = 'returning';
@@ -2330,7 +2331,7 @@
               const dr = r.door;
               if (!dr || !dr.stall || !dr.open || dr.anim) continue;
               dr.leaf.getWorldPosition(w._doorV || (w._doorV = new THREE.Vector3()));
-              if (w._doorV.distanceToSquared(doorTmpV) < 0.64) world.toggleDoor(dr);
+              if (w._doorV.distanceToSquared(doorTmpV) < 0.64) world.toggleDoor(dr, true);
             }
           }
           continue;
@@ -2365,7 +2366,7 @@
           dr.leaf.getWorldPosition(doorTmpV);
           if (Math.abs(doorTmpV.y - w._wp.y) > 1.8) continue;
           const ddx = doorTmpV.x - w._wp.x, ddz = doorTmpV.z - w._wp.z;
-          if (ddx * ddx + ddz * ddz < 1.0) world.toggleDoor(dr);
+          if (ddx * ddx + ddz * ddz < 1.0) world.toggleDoor(dr, true);
         }
       }
       const step = Math.min(d, w.speed * dt);

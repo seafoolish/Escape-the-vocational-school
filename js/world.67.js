@@ -443,14 +443,20 @@ window.World = (function () {
     return d;
   }
 
-  function toggleDoor(d) {
-    if (d.locked) {
-      G.sfx('locked');
-      if (d.lockedHint) G.say(d.lockedHint, 2800);
+  function toggleDoor(d, byNPC) {
+    if (!d || d.locked) {
+      if (d && d.locked) {
+        G.sfx('locked');
+        if (d.lockedHint) G.say(d.lockedHint, 2800);
+      }
       return;
     }
+    const now = performance.now();
+    // 玩家刚关上的门，短时间内不被走动的 NPC 自动顶开
+    if (byNPC && d.open === false && d._npcBlockUntil && now < d._npcBlockUntil) return;
     d.open = !d.open;
     d.col.off = d.open;
+    if (!d.open && !byNPC) d._npcBlockUntil = now + 6000;
     G.sfx('door');
     d.anim = { from: d.leaf.rotation.y, to: d.baseRy + (d.open ? d.swing : 0), t: 0, dur: 0.5 };
     if (d.open && G.onDoorOpened) { try { G.onDoorOpened(d); } catch (e) { } }
@@ -1122,7 +1128,7 @@ window.World = (function () {
       CUR.doors.push(d);
       stallDoors.push(d);
       CUR.interacts.push({
-        obj: panel, range: 2.1, door: d,
+        obj: pivot, range: 2.8, door: d,
         prompt: function () { return (d.open ? '关上 · ' : '推开 · ') + d.label; },
         use: function () { toggleDoor(d); }
       });
