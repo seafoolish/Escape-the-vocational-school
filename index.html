@@ -76,6 +76,13 @@
   #crosshair.act{width:9px;height:9px;margin:-4.5px 0 0 -4.5px;background:rgba(214,74,58,.9);
     box-shadow:0 0 12px rgba(192,57,43,.7);}
 
+  /* 体力条（奔跑消耗，参考 Escape the Backrooms） */
+  #stam{position:absolute;left:50%;bottom:88px;transform:translateX(-50%);width:180px;height:3px;
+    background:rgba(210,205,185,.13);opacity:0;transition:opacity .3s;overflow:hidden;}
+  #stam.on{opacity:1;}
+  #stam i{display:block;height:100%;width:100%;background:#c9bfa0;transition:width .08s linear;}
+  #stam.low i{background:#c0392b;}
+
   #prompt{position:absolute;left:50%;top:calc(50% + 34px);transform:translateX(-50%);
     font-size:13px;letter-spacing:.09em;color:#ddd8c6;white-space:nowrap;opacity:0;
     transition:.15s;text-shadow:0 2px 10px #000;padding:6px 13px;
@@ -375,6 +382,7 @@
   <div data-page-node-id="s4vgjtZk5jTeAxPpzgxTnc" id="objective"><span data-page-node-id="4lCBNd13BsFY9s1gvRll7I" class="tag"><!--pnid:e8iKhHJTUWhjC1vBBTuMYb-->当前目标</span><div data-page-node-id="DoZRjLjF9cuvBmRApNAkJX" id="objText"><!--pnid:PsHtGej1jTpyrypD8nRFCa-->拉开你自己的抽屉</div><div data-page-node-id="tsYTqeuCgizL6zuHa38YdU" id="hints"><div data-page-node-id="lfIm3q9KJViziCIPWqH4AW" class="ht"><!--pnid:2pJhEeRpHtyaPiaFr2i3EM-->已知线索</div></div></div>
     <div data-page-node-id="GwUVGxxIN7XMhrUQahNayz" id="floorTag"><!--pnid:YsHHI7r9CwWL7DrIBdlYyl-->210 · 2F</div>
     <div data-page-node-id="31gBnAh09GKK2RI3AzLeO5" id="crosshair"></div>
+  <div id="stam"><i></i></div>
     <div data-page-node-id="9lhz66UrWesWsFng7I0ZPH" id="prompt"></div>
     <div data-page-node-id="bzLAyV2fVfHHSOYcPzmaqj" id="subtitle"></div>
     <div data-page-node-id="TI2M9WvsrxdwwXCvKlAfmH" id="inventory">
@@ -384,7 +392,7 @@
       <div data-page-node-id="VFnVZq3zupUTR6y4jKTalG" class="slot" data-item="key"><div data-page-node-id="EB9dT7VhaDditPDmeJPILC" class="ico"><!--pnid:QIYtwonlGCI1XgUD1heXhK-->K</div><div data-page-node-id="5cWrhfWXr8LDRFuUJFL4kW" class="nm"><!--pnid:mpPjqPa5fIWP0kGghuI9cy-->大门钥匙</div></div>
       <div data-page-node-id="hvTGvzPJl0jwSI1GwDYEYL" class="slot" data-item="phone"><div data-page-node-id="ErCoVbAlKqUCR0IFA7EiTz" class="ico"><!--pnid:WHV1jWX2fCMOTl8dt1Jugo-->▯</div><div data-page-node-id="GocXlwzp7qhrPhIz559BI4" class="nm"><!--pnid:Ur0AJb7Q9jT8ZqXFdVsmpa-->手机</div></div>
     </div>
-    <div data-page-node-id="FstvYvnbODFYsb3tboKGtO" id="hintbar"><!--pnid:4os3NIHKxLvfTj2X7IF9QG-->WASD 移动 · SHIFT 奔跑 · 空格 跳跃 · E 交互 · F 手电筒 · T 手机 · R 回入口 · ESC 暂停　·　v67</div>
+    <div data-page-node-id="FstvYvnbODFYsb3tboKGtO" id="hintbar"><!--pnid:4os3NIHKxLvfTj2X7IF9QG-->WASD 移动 · SHIFT 奔跑 · C 蹲伏 · 空格 跳跃 · E 交互 · F 手电筒 · T 手机 · R 回入口 · ESC 暂停　·　v67</div>
   </div>
 
   <div data-page-node-id="I0VmSFDmymlbS09wtRJEGR" class="hidden" id="keypad">
@@ -500,12 +508,12 @@
     </div>
   </div>
 </div>
-<script data-page-node-id="fxP6z76FU3iLpmxmm1MEBS" src="three.67.js?v=69"></script>
-<script src="GLTFLoader.134.js?v=69"></script>
-<script data-page-node-id="TrAaZyBSv43mli13oJQ4w6" src="js/textures.67.js?v=69"></script>
-<script data-page-node-id="XIQj1xnJSHyb5dCtqD4xOS" src="js/world.67.js?v=69"></script>
-<script data-page-node-id="1SoAyYfbY4w2GSGRRm7RA3" src="js/audio.67.js?v=69"></script>
-<script src="js/vrm.67.js?v=69"></script>
-<script data-page-node-id="Sz7PPuXtzDjFmuy7JBiCoG" src="js/game.67.js?v=69"></script>
+<script data-page-node-id="fxP6z76FU3iLpmxmm1MEBS" src="three.67.js?v=70"></script>
+<script src="GLTFLoader.134.js?v=70"></script>
+<script data-page-node-id="TrAaZyBSv43mli13oJQ4w6" src="js/textures.67.js?v=70"></script>
+<script data-page-node-id="XIQj1xnJSHyb5dCtqD4xOS" src="js/world.67.js?v=70"></script>
+<script data-page-node-id="1SoAyYfbY4w2GSGRRm7RA3" src="js/audio.67.js?v=70"></script>
+<script src="js/vrm.67.js?v=70"></script>
+<script data-page-node-id="Sz7PPuXtzDjFmuy7JBiCoG" src="js/game.67.js?v=70"></script>
 </body>
 </html>

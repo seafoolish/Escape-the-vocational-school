@@ -125,9 +125,10 @@ window.Sfx = (function () {
 
   const API = {
     init, startAmbient, startMusic, setTension, setSfx, setBgm, getSfx, getBgm,
-    step(run) {
-      noiseBurst(0.075, 260 + Math.random() * 140, 0.9, run ? 0.13 : 0.085, 'lowpass');
-      tone(70 + Math.random() * 22, 0.09, 'sine', 0.05);
+    step(run, quiet) {
+      const q = quiet ? 0.35 : 1;
+      noiseBurst(0.075, 260 + Math.random() * 140, 0.9, (run ? 0.13 : 0.085) * q, 'lowpass');
+      tone(70 + Math.random() * 22, 0.09, 'sine', 0.05 * q);
     },
     door() {
       // 门轴吱呀

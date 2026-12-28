@@ -71,6 +71,8 @@
   const player = {
     pos: new THREE.Vector3(-5.3, 0, -8.2),
     yaw: 0, pitch: 0, bob: 0, bobY: 0, stepAcc: 0,
+    stamina: 100, stamRegen: 0, exhausted: false, breathT: 0,
+    crouched: false, crouch: 0, running: false, landDip: 0,
     y: 0, vy: 0, g: 3.4
   };
   let sitting = false;
@@ -120,7 +122,8 @@
     kpDisp: document.getElementById('kpDisp'),
     kpGrid: document.getElementById('kpGrid'),
     fade: document.getElementById('fade'),
-    floorTag: document.getElementById('floorTag')
+    floorTag: document.getElementById('floorTag'),
+    stam: document.getElementById('stam')
   };
   const FLOOR_LABEL = { 1: '门厅 · 1F', 2: '210 · 2F', 3: '316 · 3F', 4: '机房 · 4F' };
   const slots = {};
@@ -946,6 +949,11 @@
     if (player.y > 0.001) return;
     player.vy = 5.2;
     player.y = 0.001;
+  }
+  function toggleCrouch() {
+    if (mode !== 'playing' || sitting || transitioning) return;
+    player.crouched = !player.crouched;
+    Sfx.step(false, true);
   }
 
   // 卡住了按 R：回到本层入口
@@ -2806,12 +2814,13 @@
       return;
     }
     const k = e.key.toLowerCase();
-    if (e.repeat && (k === 'e' || k === 'f' || k === 't' || k === 'i' || e.code === 'Space')) return;
+    if (e.repeat && (k === 'e' || k === 'f' || k === 't' || k === 'i' || k === 'c' || e.code === 'Space')) return;
     if (k === 'w' || k === 'arrowup') keys.w = true;
     if (k === 's' || k === 'arrowdown') keys.s = true;
     if (k === 'a' || k === 'arrowleft') keys.a = true;
     if (k === 'd' || k === 'arrowright') keys.d = true;
     if (e.key === 'Shift') keys.shift = true;
+    if (k === 'c' && mode === 'playing') toggleCrouch();
     if (k === 'e' && mode === 'playing') doInteract();
     if (k === 'f' && mode === 'playing') toggleFlash();
     if (k === 't' && mode === 'playing') openPhone();
@@ -3065,21 +3074,50 @@
     if (sitting) { keys.w = keys.a = keys.s = keys.d = false; keys.shift = false; }
     if (scareLock > 0) { keys.w = keys.a = keys.s = keys.d = false; keys.shift = false; }
 
-    // 跳跃
+    // 跳跃 + 落地冲击（参考 Escape the Backrooms：落地镜头下沉回弹）
     if (player.y > 0 || player.vy !== 0) {
       player.vy -= 12.5 * dt;
       player.y += player.vy * dt;
-      if (player.y <= 0) { player.y = 0; player.vy = 0; }
+      if (player.y <= 0) {
+        const impact = -player.vy;
+        player.y = 0; player.vy = 0;
+        if (impact > 3.2) {
+          player.landDip = Math.min(0.15, 0.03 + (impact - 3.2) * 0.05);
+          shakeAmp = Math.max(shakeAmp, Math.min(0.045, (impact - 3.2) * 0.015));
+          Sfx.step(false, true);
+        }
+      }
     }
+    player.landDip *= Math.pow(0.002, dt);
 
-    const run = keys.shift;
-    const speed = run ? 4.9 : 2.65;
+    // 蹲伏过渡（EtB 式开关，C 键切换）
+    player.crouch += ((player.crouched ? 1 : 0) - player.crouch) * Math.min(1, dt * 9);
+
     let f = (keys.w ? 1 : 0) - (keys.s ? 1 : 0);
     let s = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
     if (Math.abs(touchMove.y) > 0.12) f += -touchMove.y;
     if (Math.abs(touchMove.x) > 0.12) s += touchMove.x;
     f = Math.max(-1, Math.min(1, f));
     s = Math.max(-1, Math.min(1, s));
+    const wantsMove = !!(f || s);
+
+    // 体力：奔跑耗体力，耗尽强制走路并喘（EtB stamina）
+    let run = keys.shift && wantsMove && !player.crouched && !player.exhausted && player.stamina > 4;
+    if (run) {
+      player.stamina = Math.max(0, player.stamina - 17 * dt);
+      player.stamRegen = 0.9;
+      if (player.stamina <= 0.01) player.exhausted = true;
+    } else {
+      player.stamRegen -= dt;
+      if (player.stamRegen <= 0) player.stamina = Math.min(100, player.stamina + 13 * dt);
+      if (player.exhausted && player.stamina > 30) player.exhausted = false;
+    }
+    if (player.exhausted && wantsMove) {
+      player.breathT -= dt;
+      if (player.breathT <= 0) { player.breathT = 1.5; Sfx.breathe(); }
+    }
+    player.running = run;
+    const speed = player.crouched ? 1.45 : (run ? 4.9 : 2.65);
     let moving = false;
     if (f || s) {
       const len = Math.hypot(f, s);
@@ -3102,17 +3140,22 @@
       moving = true;
 
       player.stepAcc += Math.hypot(dx, dz);
-      const stride = run ? 2.3 : 1.75;
+      const stride = run ? 2.3 : (player.crouched ? 1.1 : 1.75);
       if (player.stepAcc > stride) {
         player.stepAcc = 0;
-        Sfx.step(run);
+        Sfx.step(run, player.crouch > 0.5);
       }
     }
     // 呼吸 / 走动起伏
-    const targetBob = moving ? (run ? 15 : 9.5) : 1.2;
+    const targetBob = moving ? (run ? 15 : (player.crouched ? 6.5 : 9.5)) : 1.2;
     player.bob += dt * targetBob;
-    const amp = moving ? (run ? 0.055 : 0.034) : 0.008;
+    const amp = moving ? (run ? 0.055 : (player.crouched ? 0.02 : 0.034)) : 0.008;
     player.bobY += (Math.sin(player.bob) * amp - player.bobY) * Math.min(1, dt * 14);
+
+    // 体力条
+    ui.stam.classList.toggle('on', player.stamina < 99);
+    ui.stam.classList.toggle('low', player.stamina < 28 || player.exhausted);
+    ui.stam.firstElementChild.style.width = player.stamina + '%';
 
     // 边界（世界已经扩到 x -49.4 ~ 24.4，别再卡在老的 ±19）
     player.pos.x = Math.max(-49.2, Math.min(24.0, player.pos.x));
@@ -3121,12 +3164,19 @@
     // 相机
     shakeAmp *= Math.pow(0.0016, dt);
     const sh = shakeAmp;
+    const eyeH = (sitting ? EYE_SIT : EYE) - player.crouch * 0.55;
     camera.position.set(
       player.pos.x + (Math.random() - 0.5) * sh,
-      (sitting ? EYE_SIT : EYE) + player.g + player.y + player.bobY + (Math.random() - 0.5) * sh,
+      eyeH + player.g + player.y + player.bobY - player.landDip + (Math.random() - 0.5) * sh,
       player.pos.z + (Math.random() - 0.5) * sh
     );
-    camera.rotation.set(player.pitch, player.yaw, Math.sin(player.bob * 0.5) * 0.006);
+    camera.rotation.set(player.pitch, player.yaw, Math.sin(player.bob * 0.5) * (run ? 0.014 : 0.006));
+    // 奔跑 FOV 外扩（EtB 冲刺感）
+    const wantFov = 68 + (run ? 6 : 0);
+    if (Math.abs(camera.fov - wantFov) > 0.02) {
+      camera.fov += (wantFov - camera.fov) * Math.min(1, dt * 7);
+      camera.updateProjectionMatrix();
+    }
 
     // 手电
     const want = (flashOn && state.flashlight > 0) ? 2.9 : 0;
@@ -4015,10 +4065,11 @@
       if (window.VRM) {
         VRM.tick(dt, {
           moving: (keys.w || keys.a || keys.s || keys.d || Math.abs(touchMove.x) > 0.12 || Math.abs(touchMove.y) > 0.12) && !sitting,
-          run: keys.shift,
+          run: player.running,
           playerPos: player.pos,
           playerY: player.g + player.y,
-          yaw: player.yaw
+          yaw: player.yaw,
+          crouch: player.crouch
         });
       }
     } else if (mode === 'cutscene') {
@@ -4029,7 +4080,7 @@
       if (world.tickRigs) world.tickRigs(dt);
       updateLamps(dt);
       if (window.VRM) {
-        VRM.tick(dt, { moving: false, run: false, playerPos: player.pos, playerY: player.g + player.y, yaw: player.yaw });
+        VRM.tick(dt, { moving: false, run: false, playerPos: player.pos, playerY: player.g + player.y, yaw: player.yaw, crouch: player.crouch });
       }
     } else if (mode === 'menu' || mode === 'paused') {
       // 静止视角，只更新灯

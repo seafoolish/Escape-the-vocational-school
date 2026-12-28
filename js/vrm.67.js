@@ -204,9 +204,11 @@ window.VRM = (function () {
     if (pRoot && pRoot.visible && mirrorT < 0) {
       if (fpMode && s.playerPos) {
         const yaw = (s.yaw || 0) + Math.PI;   // 模型原生朝 +Z，转到游戏朝向
-        pRoot.position.set(s.playerPos.x + Math.sin(yaw) * 0.12, (s.playerY || 0) + pFoot, s.playerPos.z + Math.cos(yaw) * 0.12);
+        const ck = s.crouch || 0;
+        pRoot.position.set(s.playerPos.x + Math.sin(yaw) * 0.12, (s.playerY || 0) + pFoot - ck * 0.6, s.playerPos.z + Math.cos(yaw) * 0.12);
         pRoot.rotation.set(0, yaw, 0);
-        if (pClipPlane) pClipPlane.constant = pRoot.position.y + 1.30;
+        // 蹲伏时身体整体下沉，裁剪口降到腹部，俯视看到的是裙摆和腿，不露头颈断面
+        if (pClipPlane) pClipPlane.constant = pRoot.position.y + 1.30 - ck * 0.08;
       }
       breath += dt;
       const mv = s.moving ? 1 : 0;
@@ -221,16 +223,19 @@ window.VRM = (function () {
         b.quaternion.copy(q.multiply(e));
       };
       // 模型静止是 T-pose：第一人称先让双臂垂到体侧（不然平举的手臂糊满屏幕），再叠加走路摆动
-      const armSw = fpMode ? 0.3 : 0.55;
+      const armSw = fpMode ? (s.run ? 0.5 : 0.3) : 0.55;
       const downL = fpMode ? -1.02 : 0.06, downR = fpMode ? 1.02 : -0.06;
       const bendL = fpMode ? -0.22 : 0, bendR = fpMode ? 0.22 : 0;
-      set(pB.J_Bip_L_UpperArm, pRest.J_Bip_L_UpperArm, arm * armSw, downL);
-      set(pB.J_Bip_R_UpperArm, pRest.J_Bip_R_UpperArm, -arm * armSw, downR);
+      const ck = s.crouch || 0;
+      set(pB.J_Bip_L_UpperArm, pRest.J_Bip_L_UpperArm, arm * armSw + ck * 0.35, downL);
+      set(pB.J_Bip_R_UpperArm, pRest.J_Bip_R_UpperArm, -arm * armSw + ck * 0.35, downR);
       set(pB.J_Bip_L_LowerArm, pRest.J_Bip_L_LowerArm, Math.abs(arm) * 0.25 + 0.08, bendL);
       set(pB.J_Bip_R_LowerArm, pRest.J_Bip_R_LowerArm, Math.abs(arm) * 0.25 + 0.08, bendR);
-      set(pB.J_Bip_L_UpperLeg, pRest.J_Bip_L_UpperLeg, leg, 0);
-      set(pB.J_Bip_R_UpperLeg, pRest.J_Bip_R_UpperLeg, -leg, 0);
-      set(pB.J_Bip_C_Spine, pRest.J_Bip_C_Spine, mv ? 0.05 : Math.sin(breath * 1.9) * 0.012, Math.sin(walkPhase * 0.5) * (mv ? 0.03 : 0));
+      set(pB.J_Bip_L_UpperLeg, pRest.J_Bip_L_UpperLeg, leg + ck * 1.3, 0.04 * ck);
+      set(pB.J_Bip_R_UpperLeg, pRest.J_Bip_R_UpperLeg, -leg + ck * 1.3, -0.04 * ck);
+      set(pB.J_Bip_L_LowerLeg, pRest.J_Bip_L_LowerLeg, ck * -2.05, 0);
+      set(pB.J_Bip_R_LowerLeg, pRest.J_Bip_R_LowerLeg, ck * -2.05, 0);
+      set(pB.J_Bip_C_Spine, pRest.J_Bip_C_Spine, (mv ? 0.05 : Math.sin(breath * 1.9) * 0.012) + (s.run ? 0.13 : 0) + ck * 0.32, Math.sin(walkPhase * 0.5) * (mv ? 0.03 : 0));
       // 裙摆/头发的轻微物理感
       const skirt = Math.sin(walkPhase * 0.9) * (mv ? 0.06 : 0.012) + Math.sin(breath * 1.3) * 0.008;
       ['J_Sec_L_CoatSkirtFront_01', 'J_Sec_R_CoatSkirtFront_01'].forEach(n => { if (pB[n]) pB[n].rotation.x = skirt * 0.7; });
