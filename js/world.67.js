@@ -2019,7 +2019,7 @@ window.World = (function () {
       CUR.colliders.push(col);
       const d = {
         leaf: pivot, col, open: false, locked: false,
-        baseRy: 0, swing: dir * 1.42, label: label + ' ' + (i + 1) + ' 号隔间', stall: true
+        baseRy: 0, swing: dir * 1.05, label: label + ' ' + (i + 1) + ' 号隔间', stall: true
       };
       CUR.doors.push(d);
       stallDoors.push(d);
@@ -2142,10 +2142,9 @@ window.World = (function () {
 
       plain({
         obj: face, range: 2.1,
-        prompt: function () { return '使用小便池 / 冲水'; },
+        prompt: function () { return '看看小便池'; },
         use: function () {
-          if (Sfx.flush) Sfx.flush();
-          G.say('你对着不锈钢槽解决了一下，拧开红色手轮冲了水。', 3200);
+          G.say('一整排不锈钢小便池，地面还留着没冲干净的尿渍。<br>——反正你也用不上。', 4200);
         }
       });
     }
@@ -4146,9 +4145,10 @@ window.World = (function () {
     const hallGroup = CUR.group;
 
     // 消火栓箱（东楼梯口再往东，316 那侧的走廊南墙上 —— 照片 p2 的红色箱子）
-    box(1.05, 1.15, 0.28, 14.7, 1.25, CZ2 - 0.16, M.red, { unit: 0.7, collide: true });
+    // 消火栓箱（收进楼梯间里侧东墙，不挡 316 门）：箱体贴墙朝西，正对楼梯口
+    box(0.28, 1.15, 1.05, 13.96, 1.25, 2.4, M.red, { unit: 0.7, collide: true });
     const fh3 = flat('消火栓', 0.62, 0.16, '#8e2118');
-    fh3.position.set(14.7, 1.55, CZ2 - 0.31); fh3.rotation.y = Math.PI; add(fh3);
+    fh3.position.set(13.81, 1.55, 2.4); fh3.rotation.y = -Math.PI / 2; add(fh3);
     const mirror3 = new THREE.Group();
     mirror3.scale.z = -1;
     hallGroup.add(mirror3);

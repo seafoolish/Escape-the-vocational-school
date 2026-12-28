@@ -14,10 +14,10 @@
       for (let i = 0; i < d.length; i += 4) {
         const r = Math.random();
         if (r < 0.09) {
-          const a = 40 + Math.floor(Math.random() * 90);
+          const a = 14 + Math.floor(Math.random() * 34);
           d[i] = 236; d[i + 1] = 240; d[i + 2] = 234; d[i + 3] = a;
         } else if (r < 0.17) {
-          const a = 25 + Math.floor(Math.random() * 70);
+          const a = 9 + Math.floor(Math.random() * 24);
           d[i] = 12; d[i + 1] = 16; d[i + 2] = 14; d[i + 3] = a;
         }
       }
@@ -26,7 +26,7 @@
       _noisePat = ctx.createPattern(n, 'repeat');
     }
     ctx.save();
-    ctx.globalAlpha = Math.max(0.15, Math.min(1, (amp || 8) / 11));
+    ctx.globalAlpha = Math.max(0.1, Math.min(0.8, (amp || 8) / 16));
     ctx.fillStyle = _noisePat;
     ctx.fillRect(0, 0, w, h);
     ctx.restore();
