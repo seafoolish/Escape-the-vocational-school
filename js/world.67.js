@@ -1763,7 +1763,7 @@ window.World = (function () {
     const dir = zBack > zDoor ? 1 : -1;
     const depth = Math.abs(zBack - zDoor);
     const Z = function (d) { return zDoor + dir * d; };
-    const isMale = (key === 'wc0' || key === 'wc3a');
+    const isMale = (key === 'wc0' || key === 'wc2a' || key === 'wc3a');
     const cx0 = (x1 + x2) / 2;
 
     const granite = new THREE.MeshStandardMaterial({ color: 0x1c1e20, roughness: 0.26, metalness: 0.1 });
@@ -1895,7 +1895,12 @@ window.World = (function () {
     // 大镜子（挂西墙，朝东）
     const mirMat = M.mirror.clone(); mirMat.side = THREE.DoubleSide;
     box(0.025, 0.86, 1.20, x1 + 0.125, 1.58, vz, M.dark, { uv: false, cast: false });
-    texPlane(1.15, 0.81, mirMat, x1 + 0.142, 1.58, vz, Math.PI / 2);
+    const mirMesh = texPlane(1.15, 0.81, mirMat, x1 + 0.142, 1.58, vz, Math.PI / 2);
+    plain({
+      obj: mirMesh, range: 2.2,
+      prompt: function () { return '照镜子'; },
+      use: function () { G.lookMirror(); }
+    });
     // 台面：红色洗手液 + 小瓶 + 蓝抹布
     cyl(0.035, 0.035, 0.13, redKnob, x1 + 0.43, 0.935, Z(0.40));
     cyl(0.010, 0.010, 0.03, M.black, x1 + 0.43, 1.015, Z(0.40));

@@ -7,6 +7,7 @@
   /* ---------------- 渲染基础 ---------------- */
   const canvas = document.getElementById('c');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.localClippingEnabled = true;   // VRM 第一人称藏头用材质裁剪面
   const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
   if (isTouch) document.body.classList.add('touch');
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouch ? 1.3 : 2));
@@ -61,6 +62,7 @@
     knowZhangPw: false, zhangPcOpen: false, coffeeHinted: false, yuMet: false,
     ipad: 0, ipadUnlocked: false, zhangToilet: 'none', paper: 0, zhangClue: false,
     wechatPaperMsg: false, wechatNotified: false, ipadReady: false, ipadCutsceneDone: false,
+    bossMet: false, mirrorMet: false,
     ing: { powder: 0, ice: 0, milk: 0, tea: 0, melon: 0 }, drink: null
   };
 
@@ -742,6 +744,7 @@
     takePaper: takePaper,
     startIPadCutscene: startIPadCutscene,
     useToilet: useToilet,
+    lookMirror: lookMirror,
     talkLu: talkLu,
     talkZhang: talkZhang,
     makeCoffee: makeCoffee,
@@ -802,6 +805,11 @@
     scene.environment = envRT.texture;
     pmrem.dispose();
   } catch (e) { }
+
+  /* ---------------- 主角 / Boss VRM（异步加载，不阻塞进游戏） ---------------- */
+  VRM.init('model/player.glb', 'model/boss.glb', camera, scene, function () {
+    VRM.attachPlayer();
+  });
 
   /* ---------------- 性能：灯池 + 静态网格冻结（不损失画面精细度） ---------------- */
   // 1) 每层几十盏灯管的 PointLight 全部退出光照计算（亮度数值照常演化），
@@ -3025,7 +3033,7 @@
     if (!curTarget) return;
     const rec = curTarget;
     curTarget = null;
-    try { rec.use(); } catch (e) { console.error(e); }
+    try { rec.use(); } catch (e) { console.error(e); say('USE_ERR: ' + (e && e.message) + ' @' + (e && e.stack ? e.stack.split('\n')[1] : ''), 9000); }
     updatePrompt();
   }
 
@@ -3389,8 +3397,11 @@
       wp: wp.clone(), dir: dir.clone(),
       camFrom: camera.position.clone(),
       yawFrom: player.yaw, pitchFrom: player.pitch,
-      yawTo: Math.atan2(-dir.x, -dir.z)
+      yawTo: Math.atan2(-dir.x, -dir.z),
+      door: door || null
     };
+    // 进隔间顺手把门带上（隐私），结束时再推开
+    if (door && door.open) { try { world.toggleDoor(door); } catch (e) { } }
   }
 
   function updateToiletUse(dt) {
@@ -3435,7 +3446,76 @@
       ui.hud.classList.remove('gone');
       ui.cross.style.opacity = '';
       say('浑身轻松。', 2400);
+      if (c.door && !c.door.open) { try { world.toggleDoor(c.door); } catch (e) { } }
       tcs = null;
+    }
+  }
+
+  /* ---------------- 照镜子 / Boss 心魔（VRM） ---------------- */
+  let mirrorCs = null, bossLiveT = 0;
+  function lookMirror() {
+    if (mode !== 'playing' || mirrorCs) return;
+    if (!VRM.isReady()) { say('镜面蒙着一层水汽，什么也看不清。', 3000); return; }
+    if (sitting) sitting = false;
+    mode = 'cutscene';
+    ui.hud.classList.add('gone');
+    ui.cross.style.opacity = '0';
+    curTarget = null; updatePrompt();
+    const yaw = player.yaw;
+    VRM.mirrorPose(new THREE.Vector3(player.pos.x, player.g, player.pos.z), yaw);
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    mirrorCs = { t: 0, fx: fx, fz: fz };
+    if (!state.mirrorMet) {
+      state.mirrorMet = true;
+      setTimeout(function () { G.clue(); }, 100);
+    }
+  }
+  function updateMirrorCs(dt) {
+    const c = mirrorCs;
+    if (!c) return;
+    c.t += dt;
+    const t = c.t;
+    const k = Math.min(1, t / 0.9), e = k * k * (3 - 2 * k);
+    camera.position.set(
+      player.pos.x + c.fx * (0.3 + 0.5 * e),
+      player.g + (EYE + (1.5 - EYE) * e),
+      player.pos.z + c.fz * (0.3 + 0.5 * e));
+    const dx = player.pos.x - camera.position.x;
+    const dy = (player.g + 1.5) - camera.position.y;
+    const dz = player.pos.z - camera.position.z;
+    const dl = Math.hypot(dx, dy, dz) || 1;
+    camera.rotation.set(Math.asin(Math.max(-1, Math.min(1, dy / dl))), Math.atan2(-dx, -dz), 0);
+    if (t > 1.2 && !c.s1) { c.s1 = 1; say('镜子里的人盯着你。<br>你扯了扯嘴角。她也笑了 —— 但好像，慢了半拍。', 5200); }
+    if (t >= 5.2) {
+      VRM.mirrorEnd();
+      mirrorCs = null;
+      mode = 'playing';
+      ui.hud.classList.remove('gone');
+      ui.cross.style.opacity = '';
+      say('……错觉吧。', 2200);
+    }
+  }
+  function updateBoss(dt) {
+    if (!window.VRM || !VRM.isReady()) return;
+    if (!state.bossMet && state.ipadCutsceneDone && world.current === 3 &&
+        player.pos.x > 8.5 && player.pos.x < 15 && player.pos.z > -1.4 && player.pos.z < 1.4) {
+      state.bossMet = true;
+      bossLiveT = 0;
+      VRM.spawnBoss(7.1, 6.8, 0, Math.PI / 2);
+      Sfx.sting();
+      flashScreen('red', 200);
+      shakeAmp = 0.09;
+      state.scares++;
+    }
+    if (VRM.bossVisible()) {
+      bossLiveT += dt;
+      const bp = VRM.bossPos();
+      const d = Math.hypot(bp.x - player.pos.x, bp.z - player.pos.z);
+      if (d < 2.4 || bossLiveT > 7) {
+        VRM.vanishBoss();
+        say('走廊尽头站着一个人。<br>校服、头发、身高 —— 和你一模一样。<br>再看过去的时候，只剩感应灯在闪。', 7200);
+        addHint('boss_met', '三楼走廊出现过和你<b>一模一样</b>的人');
+      }
     }
   }
 
@@ -3921,6 +4001,7 @@
         updatePlayer(dt);
         if ((aimTick++ & 1) === 0) updateAim();   // 交互射线隔帧检测，手感无差别
         updateTriggers();
+        updateBoss(dt);
         checkEnd();
       }
       updateDoors(dt);
@@ -3931,12 +4012,25 @@
       updateShadow(dt);
       updateGrab(dt);
       updateAmbient(dt);
+      if (window.VRM) {
+        VRM.tick(dt, {
+          moving: (keys.w || keys.a || keys.s || keys.d || Math.abs(touchMove.x) > 0.12 || Math.abs(touchMove.y) > 0.12) && !sitting,
+          run: keys.shift,
+          playerPos: player.pos,
+          playerY: player.g + player.y,
+          yaw: player.yaw
+        });
+      }
     } else if (mode === 'cutscene') {
       updateCutscene(dt);
       updateToiletUse(dt);
+      updateMirrorCs(dt);
       updateDoors(dt);
       if (world.tickRigs) world.tickRigs(dt);
       updateLamps(dt);
+      if (window.VRM) {
+        VRM.tick(dt, { moving: false, run: false, playerPos: player.pos, playerY: player.g + player.y, yaw: player.yaw });
+      }
     } else if (mode === 'menu' || mode === 'paused') {
       // 静止视角，只更新灯
       updateLamps(dt);
@@ -4212,4 +4306,60 @@
     useToilet: useToilet,
     tcs: function () { return tcs; }
   };
+
+  /* TEMP_DEBUG_VRM_BEGIN */
+  if (location.search.indexOf('debug=vrm') >= 0) {
+    window.addEventListener('error', function (e) { say('ERR: ' + e.message + ' @' + e.lineno, 12000); });
+    setTimeout(function () {
+      startGame();
+      state.power = true; world.setPower();
+      state.flashlight = 1; flashOn = true; updateInv();
+    }, 300);
+    window.addEventListener('keydown', function (e) {
+      if (mode !== 'playing') return;
+      if (e.code === 'F6') {
+        world.setFloor(3); player.g = 6.8;
+        player.pos.set(6.1, 0, 2.28); player.yaw = Math.PI / 2; player.pitch = -0.15;
+      } else if (e.code === 'F7') {
+        state.ipadCutsceneDone = true; state.bossMet = false;
+        world.setFloor(3); player.g = 6.8;
+        player.pos.set(12.5, 0, 0.3); player.yaw = Math.PI / 2; player.pitch = 0;
+      } else if (e.code === 'F5') {
+        player.pitch = -1.2;
+      } else if (e.code === 'F8') {
+        lookMirror();
+      } else if (e.code === 'F9') {
+        world.setFloor(2); player.g = 3.4;
+        player.pos.set(6.6, 0, -2.3); player.yaw = 0; player.pitch = -0.1;
+      } else if (e.code === 'F10') {
+        world.setFloor(3); player.g = 6.8;
+        player.pos.set(6.6, 0, 2.3); player.yaw = Math.PI; player.pitch = -0.1;
+      } else if (e.code === 'F4') {
+        world.setFloor(2); player.g = 3.4;
+        player.pos.set(7.1, 0, -0.5); player.yaw = 0; player.pitch = 0;
+      } else if (e.code === 'F11') {
+        world.setFloor(3); player.g = 6.8;
+        player.pos.set(7.1, 0, 0.5); player.yaw = Math.PI; player.pitch = 0;
+      } else if (e.code === 'F3') {
+        world.setFloor(4); player.g = 10.2;
+        player.pos.set(7.1, 0, 0.5); player.yaw = Math.PI; player.pitch = 0;
+      } else if (e.code === 'F12') {
+        keys.w = true; setTimeout(function () { keys.w = false; }, 1600);
+      } else if (e.code === 'F2') {
+        say('POS ' + player.pos.x.toFixed(2) + ' , ' + player.pos.z.toFixed(2) + '  g=' + player.g + '  floor=' + world.current +
+          ' | VRM ready=' + VRM.isReady() + ' camKids=' + camera.children.length +
+          ' ' + (VRM._dbg ? VRM._dbg() : 'nodbg'), 10000);
+      }
+    });
+    if (location.search.indexOf('dbg=1') >= 0) {      setInterval(function () {
+        if (mode !== 'playing') return;
+        const rc = new THREE.Raycaster();
+        rc.setFromCamera(new THREE.Vector2(0, -0.35), camera);
+        const hits = rc.intersectObjects(scene.children, true).slice(0, 2).map(function (h) { return h.object.name || h.object.type; });
+        document.title = 'POS ' + player.pos.x.toFixed(1) + ',' + player.pos.z.toFixed(1) + ' fl=' + world.current +
+          ' hit=' + hits.join(';') + ' | ' + (VRM._dbg ? VRM._dbg() : 'nodbg') + ' | ' + VRM._dbgBoss();
+      }, 1500);
+    }
+  }
+  /* TEMP_DEBUG_VRM_END */
 })();

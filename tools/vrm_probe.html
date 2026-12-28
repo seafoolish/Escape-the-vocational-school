@@ -7,24 +7,34 @@
 <script>
   const out = document.getElementById('out');
   const lines = [];
-  new THREE.GLTFLoader().load('/%E9%80%83%E7%A6%BB%E7%8E%B0%E4%BB%A3%E8%81%8C%E4%B8%9A%E6%8A%80%E6%9C%AF%E5%AD%A6%E6%A0%A1%E4%B8%BB%E8%A7%92.vrm', g => {
-    let meshes = 0, skinned = 0, withMorph = 0, verts = 0;
-    const bones = [], morphNames = new Set(), mats = new Set();
-    g.scene.traverse(o => {
-      if (o.isMesh) {
-        meshes++;
-        if (o.isSkinnedMesh) skinned++;
-        if (o.geometry && o.geometry.attributes.position) verts += o.geometry.attributes.position.count;
-        if (o.morphTargetDictionary) Object.keys(o.morphTargetDictionary).forEach(k => morphNames.add(k));
-        if (o.material) mats.add((o.material.name || 'unnamed') + '/' + (o.material.map ? 'tex' : 'flat'));
-      }
-      if (o.isBone) bones.push(o.name);
-    });
-    lines.push('meshes=' + meshes + ' skinned=' + skinned + ' withMorph=' + withMorph + ' verts=' + verts);
-    lines.push('BONES(' + bones.length + '): ' + bones.join(', '));
-    lines.push('MORPHS(' + morphNames.size + '): ' + Array.from(morphNames).join(', '));
-    lines.push('MATS: ' + Array.from(mats).join(' | '));
-    lines.push('ANIMATIONS: ' + (g.animations || []).map(a => a.name + '(' + a.duration.toFixed(1) + 's)').join(', '));
-    out.textContent = lines.join('\n');
-  }, undefined, e => { out.textContent = 'ERR ' + (e.message || e); });
+  const targets = [
+    ['PLAYER', '/model/player.glb'],
+    ['BOSS', '/model/boss.glb']
+  ];
+  let ti = 0;
+  function next() {
+    if (ti >= targets.length) { out.textContent = lines.join('\n\n'); return; }
+    const name = targets[ti][0], url = targets[ti][1]; ti++;
+    lines.push('=== ' + name + ' ===');
+    new THREE.GLTFLoader().load(url, g => {
+      let meshes = 0, skinned = 0, withMorph = 0, verts = 0;
+      const bones = [], morphNames = new Set(), mats = new Set();
+      g.scene.traverse(o => {
+        if (o.isMesh) {
+          meshes++;
+          if (o.isSkinnedMesh) skinned++;
+          if (o.geometry && o.geometry.attributes.position) verts += o.geometry.attributes.position.count;
+          if (o.morphTargetDictionary) { withMorph++; Object.keys(o.morphTargetDictionary).forEach(k => morphNames.add(k)); }
+          if (o.material) mats.add((o.material.name || '?') + (o.material.map ? '/tex' : '/flat'));
+        }
+        if (o.isBone) bones.push(o.name);
+      });
+      lines.push('meshes=' + meshes + ' skinned=' + skinned + ' withMorph=' + withMorph + ' verts=' + verts + ' bones=' + bones.length + ' morphs=' + morphNames.size);
+      lines.push('BONES: ' + bones.join(', '));
+      lines.push('MORPHS: ' + Array.from(morphNames).join(', '));
+      lines.push('MATS(' + mats.size + '): ' + Array.from(mats).join(' | '));
+      next();
+    }, undefined, e => { lines.push('ERR ' + (e.message || e)); next(); });
+  }
+  next();
 </script>

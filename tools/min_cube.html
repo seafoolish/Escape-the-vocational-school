@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>min cube</title>
+<script src="/three.67.js"></script>
+<body style="margin:0">
+<script>
+  const r = new THREE.WebGLRenderer({ antialias: true });
+  r.setSize(innerWidth, innerHeight);
+  document.body.appendChild(r.domElement);
+  const s = new THREE.Scene(); s.background = new THREE.Color(0x203040);
+  const c = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 100);
+  c.position.z = 3;
+  const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xff4444 }));
+  s.add(m);
+  (function loop() { requestAnimationFrame(loop); m.rotation.y += 0.02; r.render(s, c); })();
+</script>

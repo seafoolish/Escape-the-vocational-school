@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>fp body test v3</title>
+<script src="/three.67.js"></script>
+<script src="/GLTFLoader.134.js"></script>
+<script src="/js/vrm.67.js?v=3"></script>
+<body style="margin:0">
+<pre id="log" style="position:fixed;top:8px;left:8px;color:#0f0;z-index:9;font:12px monospace"></pre>
+<script>
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  document.body.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x223);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x445, 1.2));
+  const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.05, 50);
+  camera.position.set(0, 1.62, 0); camera.rotation.x = -0.9;
+  scene.add(camera);
+  scene.add(new THREE.GridHelper(10, 10));
+
+  function skinnedBox(root) {
+    const v = new THREE.Vector3(), mn = new THREE.Vector3(1e9, 1e9, 1e9), mx = new THREE.Vector3(-1e9, -1e9, -1e9);
+    let n = 0;
+    root.updateMatrixWorld(true);
+    root.traverse(function (o) {
+      if (o.isSkinnedMesh && o.geometry.attributes.position) {
+        const cnt = o.geometry.attributes.position.count;
+        const step = Math.max(1, Math.floor(cnt / 120));
+        for (let i = 0; i < cnt; i += step) {
+          v.fromBufferAttribute(o.geometry.attributes.position, i);
+          o.boneTransform(i, v);
+          o.localToWorld(v);
+          mn.min(v); mx.max(v); n++;
+        }
+      }
+    });
+    return 'x[' + mn.x.toFixed(2) + ',' + mx.x.toFixed(2) + '] y[' + mn.y.toFixed(2) + ',' + mx.y.toFixed(2) + '] z[' + mn.z.toFixed(2) + ',' + mx.z.toFixed(2) + '] n=' + n;
+  }
+
+  let out = [];
+  // 实验 1：手动加载 player.glb，挂相机下，rotation=0
+  new THREE.GLTFLoader().load('/model/player.glb?v=3', g => {
+    const a = g.scene;
+    camera.add(a);
+    a.position.set(0, -1.56, 0.06);
+    out.push('manual rot0: ' + skinnedBox(a));
+    a.rotation.y = Math.PI;
+    out.push('manual rotPI: ' + skinnedBox(a));
+    a.rotation.y = 0;
+    scene.add(a);          // 挪回场景根（identity 父级）再测一次
+    a.position.set(0, 0, 0);
+    out.push('manual scene rot0: ' + skinnedBox(a));
+    a.visible = false;     // 别挡视线
+    document.getElementById('log').textContent = out.join('\n');
+  });
+
+  // 实验 2：VRM 模块挂的主角
+  VRM.init('/model/player.glb?v=3', '/model/boss.glb?v=3', camera, scene, function () {
+    VRM.attachPlayer();
+    setTimeout(function () {
+      out.push('VRM._dbg: ' + VRM._dbg());
+      out.push('VRM body box: ' + skinnedBox(camera));
+      document.getElementById('log').textContent = out.join('\n');
+    }, 800);
+  });
+  const clock = new THREE.Clock();
+  (function loop() {
+    requestAnimationFrame(loop);
+    const dt = clock.getDelta();
+    VRM.tick(dt, { moving: false, run: false, playerPos: camera.position });
+    renderer.render(scene, camera);
+  })();
+</script>
