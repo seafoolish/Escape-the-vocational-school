@@ -42,7 +42,7 @@ window.World = (function () {
       floorRoom: std(TEX.classFloor, 0.66),
       floorLight: std(TEX.lightFloor, 0.64),
       floorBeige: std(TEX.beigeFloor, 0.72),
-      tileRed: std(TEX.tileRed, 0.34),
+      tileRed: std(TEX.tileRed, 0.34, 0.02, 0.05),
       floorLab: std(TEX.labFloor, 0.42),
       deskWood: new THREE.MeshStandardMaterial({ color: 0xd8b57e, roughness: 0.6 }),
       paperOld: new THREE.MeshStandardMaterial({ color: 0xc8bda0, roughness: 0.95 }),
@@ -1852,17 +1852,14 @@ window.World = (function () {
       });
       return mt;
     })();
+    /* 所有瓷砖墙共用一份材质：重复度烘焙进各面片的 UV，避免每段克隆贴图占用显存 */
     function tileWall(w, h, x, y, z, ry, repX, repY) {
-      const m = wallTileMat.clone();
-      m.map = wallTileMat.map.clone();
-      m.map.repeat.set(repX || Math.max(1, w / 1.2), repY || Math.max(1, h / 1.2));
-      m.map.needsUpdate = true;
-      if (m.bumpMap) {
-        m.bumpMap = wallTileMat.bumpMap.clone();
-        m.bumpMap.repeat.set(repX || Math.max(1, w / 1.2), repY || Math.max(1, h / 1.2));
-        m.bumpMap.needsUpdate = true;
-      }
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
+      const geo = new THREE.PlaneGeometry(w, h);
+      const rx = repX || Math.max(1, w / 1.2), ry2 = repY || Math.max(1, h / 1.2);
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * rx, uv.getY(i) * ry2);
+      uv.needsUpdate = true;
+      const mesh = new THREE.Mesh(geo, wallTileMat);
       mesh.position.set(x, y, z); if (ry) mesh.rotation.y = ry;
       mesh.receiveShadow = true; add(mesh); return mesh;
     }
