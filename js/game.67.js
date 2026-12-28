@@ -741,6 +741,7 @@
     takeChopsticks: takeChopsticks,
     takePaper: takePaper,
     startIPadCutscene: startIPadCutscene,
+    useToilet: useToilet,
     talkLu: talkLu,
     talkZhang: talkZhang,
     makeCoffee: makeCoffee,
@@ -3358,6 +3359,86 @@
     camera.lookAt(cs.look);
   }
 
+  /* ---------------- 蹲坑序列：进隔间蹲下方便 → 冲水 → 起身退出 ---------------- */
+  let tcs = null;
+  const tcsTmpV = new THREE.Vector3();
+  function useToilet(idx, obj, door) {
+    if (mode !== 'playing' || tcs || ipadCs) return;
+    if (idx === 1 && (state.zhangToilet === 'going' || state.zhangToilet === 'waiting' ||
+        state.zhangToilet === 'needPaper' || state.zhangToilet === 'given')) {
+      Sfx.locked();
+      say('你刚要进去，隔间里传出老张的声音：<br>「有人！！……纸！帮我拿纸！」', 4600);
+      return;
+    }
+    if (door && !door.open) {
+      world.toggleDoor(door);
+      say('你先推开了 ' + (idx + 1) + ' 号隔间的门。', 2200);
+      return;
+    }
+    if (sitting) sitting = false;
+    const wp = obj.getWorldPosition(new THREE.Vector3());
+    const dir = tcsTmpV.set(player.pos.x - wp.x, 0, player.pos.z - wp.z);
+    if (dir.lengthSq() < 1e-4) dir.set(1, 0, 0);
+    dir.normalize();
+    mode = 'cutscene';
+    curTarget = null; updatePrompt();
+    ui.cross.style.opacity = '0';
+    ui.hud.classList.add('gone');
+    tcs = {
+      t: 0, stage: 0,
+      wp: wp.clone(), dir: dir.clone(),
+      camFrom: camera.position.clone(),
+      yawFrom: player.yaw, pitchFrom: player.pitch,
+      yawTo: Math.atan2(-dir.x, -dir.z)
+    };
+  }
+
+  function updateToiletUse(dt) {
+    const c = tcs;
+    if (!c) return;
+    c.t += dt;
+    const t = c.t;
+    const smooth = function (a, b, x) { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+    const baseY = player.g;
+    const squatX = c.wp.x + c.dir.x * 0.10, squatZ = c.wp.z + c.dir.z * 0.10;
+    const backX = c.wp.x + c.dir.x * 0.55, backZ = c.wp.z + c.dir.z * 0.55;
+    let eye = EYE, px, pz, yaw, pitch;
+    const kIn = smooth(0, 0.9, t);
+    const kSq = smooth(0.9, 1.7, t);
+    const kUp = smooth(4.1, 4.8, t);
+    const kOut = smooth(4.8, 5.6, t);
+    if (t < 4.1) {
+      px = c.camFrom.x + (squatX - c.camFrom.x) * kIn;
+      pz = c.camFrom.z + (squatZ - c.camFrom.z) * kIn;
+      eye = (EYE + (1.30 - EYE) * kIn) + (0.88 - 1.30) * kSq;
+      let dy = c.yawTo - c.yawFrom;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      yaw = c.yawFrom + dy * kIn;
+      pitch = c.pitchFrom + (-0.55 - c.pitchFrom) * kIn + (-0.72 + 0.55) * kSq;
+      if (t > 1.7) pitch += Math.sin(t * 2.1) * 0.006;   // 蹲着的呼吸起伏
+    } else {
+      px = squatX + (backX - squatX) * kOut;
+      pz = squatZ + (backZ - squatZ) * kOut;
+      eye = 0.88 + (EYE - 0.88) * kUp;
+      yaw = c.yawTo;
+      pitch = -0.72 + (-0.15 + 0.72) * kUp;
+    }
+    if (t > 1.85 && c.stage === 0) { c.stage = 1; say('你进了隔间，解下裤子蹲在蹲坑上。', 3200); }
+    if (t > 3.3 && c.stage === 1) { c.stage = 2; if (Sfx.flush) Sfx.flush(); say('方便完了。扳下冲水阀——哗。', 3200); }
+    camera.position.set(px, baseY + eye + player.y, pz);
+    camera.rotation.set(pitch, yaw, 0);
+    if (t >= 5.6) {
+      player.pos.set(backX, 0, backZ);
+      player.yaw = c.yawTo; player.pitch = -0.12;
+      mode = 'playing';
+      ui.hud.classList.remove('gone');
+      ui.cross.style.opacity = '';
+      say('浑身轻松。', 2400);
+      tcs = null;
+    }
+  }
+
   const doorTmpV = new THREE.Vector3();
 
   /* ---------------- 老张：A* 避障寻路 + 平滑转身 + 蹲坑状态机 ---------------- */
@@ -3852,6 +3933,7 @@
       updateAmbient(dt);
     } else if (mode === 'cutscene') {
       updateCutscene(dt);
+      updateToiletUse(dt);
       updateDoors(dt);
       if (world.tickRigs) world.tickRigs(dt);
       updateLamps(dt);
@@ -4126,6 +4208,8 @@
     updateShadow: updateShadow,
     press: function (code) {
       kpCode = code; checkCode();
-    }
+    },
+    useToilet: useToilet,
+    tcs: function () { return tcs; }
   };
 })();

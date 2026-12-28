@@ -2034,6 +2034,7 @@ window.World = (function () {
       box(0.60, 0.035, 0.74, px, 0.03, zc, M.porcelain, { uv: false });
       const pan = new THREE.Mesh(new THREE.SphereGeometry(0.24, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), M.porcelain);
       pan.scale.set(0.72, 0.24, 1.25); pan.position.set(px, 0.04, zc); add(pan);
+      pan.userData.irec = true;   // 蹲坑序列要取它的世界坐标，别被静态合批移除
       const inner = new THREE.Mesh(new THREE.SphereGeometry(0.16, 18, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
         new THREE.MeshStandardMaterial({ color: 0xe8e9e6, roughness: 0.25, side: THREE.BackSide }));
       inner.scale.set(0.72, 0.38, 1.3); inner.position.set(px, 0.095, zc); add(inner);
@@ -2060,13 +2061,14 @@ window.World = (function () {
         cyl(0.115, 0.10, 0.26, M.dark, bx, 0.16, bz, 14);
       }
 
+      // 蹲坑交互命中盒（半透明立方体，比趴地的陶瓷体好瞄准得多；本身是交互物，不会被合批移除）
+      const panHit = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.52, 0.82),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+      panHit.position.set(px, 0.44, zc); add(panHit);
       plain({
-        obj: pan, range: 1.9,
-        prompt: function () { return '上厕所'; },
-        use: function () {
-          if (Sfx.flush) Sfx.flush();
-          G.say('你进了 ' + (i + 1) + ' 号隔间方便了一下。<br>扳下冲水阀，哗——', 3600);
-        }
+        obj: panHit, range: 2.3,
+        prompt: function () { return '上厕所（蹲坑）'; },
+        use: function () { G.useToilet(i, panHit, stallDoors[i]); }
       });
 
       /* 最里面一间：清洁工具间（黑方桶 + 黄边蓝桶 + 扫帚簸箕 + 拖把） */
