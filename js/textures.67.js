@@ -38,11 +38,49 @@
     g.addColorStop(1, 'rgba(' + color + ',0)');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
   }
+  const IS_TOUCH_TEX = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+  /* 由画布亮度派生凹凸贴图（暗缝凹、亮面凸），让地板砖缝/木纹/漆面都有立体起伏 */
+  function deriveBump(canvas, t) {
+    let bc = t.userData.bumpCanvas;
+    if (!bc) {
+      const bw = Math.min(512, canvas.width), bh = Math.min(512, canvas.height);
+      bc = cv(bw, bh);
+      t.userData.bumpCanvas = bc;
+      const bt = new THREE.CanvasTexture(bc);
+      bt.wrapS = bt.wrapT = THREE.RepeatWrapping;
+      t.userData.bump = bt;
+    }
+    const bx = cx(bc);
+    bx.drawImage(canvas, 0, 0, bc.width, bc.height);
+    const img = bx.getImageData(0, 0, bc.width, bc.height), d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const l = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+      d[i] = d[i + 1] = d[i + 2] = l;
+    }
+    bx.putImageData(img, 0, 0);
+    t.userData.bump.needsUpdate = true;
+    return t.userData.bump;
+  }
   function mk(canvas) {
     const t = new THREE.CanvasTexture(canvas);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.encoding = THREE.sRGBEncoding;
-    t.anisotropy = 8;
+    t.anisotropy = 16;
+    if (!IS_TOUCH_TEX && canvas.width >= 256 && canvas.height >= 96) deriveBump(canvas, t);
+    return t;
+  }
+  /* 纯色材质共用的细微颗粒凹凸 */
+  function detailBump() {
+    const S = 256, c = cv(S, S), x = cx(c);
+    x.fillStyle = '#7f7f7f'; x.fillRect(0, 0, S, S);
+    for (let i = 0; i < 3200; i++) {
+      const v = (Math.random() * 255) | 0;
+      x.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',' + (0.04 + Math.random() * 0.16) + ')';
+      x.fillRect(Math.random() * S, Math.random() * S, 1 + Math.random() * 2, 1 + Math.random() * 2);
+    }
+    for (let i = 0; i < 60; i++) blotch(x, Math.random() * S, Math.random() * S, 10 + Math.random() * 46, Math.random() < 0.5 ? '235,235,235' : '20,20,20', 0.05);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
     return t;
   }
 
@@ -144,14 +182,17 @@
       x.clearRect(0, 0, canvas.width, canvas.height);
       x.drawImage(img, 0, 0, canvas.width, canvas.height);
       if (after) after(x, canvas.width, canvas.height);
-      canvas.__tex && (canvas.__tex.needsUpdate = true);
+      if (canvas.__tex) {
+        canvas.__tex.needsUpdate = true;
+        if (!IS_TOUCH_TEX) deriveBump(canvas, canvas.__tex);
+      }
     };
     img.src = path;
   }
 
   /* ---------------- 木纹地板（教室 / 走廊） ---------------- */
   function woodFloor() {
-    const S = 512, c = cv(S, S), x = cx(c);
+    const S = 1024, c = cv(S, S), x = cx(c);
     x.fillStyle = '#8a5a2c'; x.fillRect(0, 0, S, S);
     const ph = S / 4;
     for (let i = 0; i < 4; i++) {
@@ -178,7 +219,7 @@
 
   /* ---------------- 浅色木地板（24403 / 24305 教室） ---------------- */
   function lightFloor() {
-    const S = 512, c = cv(S, S), x = cx(c);
+    const S = 1024, c = cv(S, S), x = cx(c);
     x.fillStyle = '#c8a878'; x.fillRect(0, 0, S, S);
     const ph = S / 4;
     for (let i = 0; i < 4; i++) {
@@ -885,7 +926,7 @@
 
   /* ---------------- 白墙 + 米色瓷砖墙裙 ---------------- */
   function wallWhite() {
-    const S = 512, c = cv(S, S), x = cx(c);
+    const S = 1024, c = cv(S, S), x = cx(c);
     x.fillStyle = '#e6e4dc'; x.fillRect(0, 0, S, S);
 
     function dado(g, W, H) {
@@ -911,7 +952,7 @@
 
   /* ---------------- 吊顶（矿棉板） ---------------- */
   function ceiling() {
-    const S = 512, n = 4, t = S / n, c = cv(S, S), x = cx(c);
+    const S = 1024, n = 4, t = S / n, c = cv(S, S), x = cx(c);
     x.fillStyle = '#cfcec6'; x.fillRect(0, 0, S, S);
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
       const v = 206 + Math.random() * 14;
@@ -1376,7 +1417,7 @@
 
   /* ---------------- 蓝色课桌面 ---------------- */
   function blueDesk() {
-    const S = 256, c = cv(S, S), x = cx(c);
+    const S = 512, c = cv(S, S), x = cx(c);
     x.fillStyle = '#4a7fbd'; x.fillRect(0, 0, S, S);
     for (let i = 0; i < 120; i++) {
       x.fillStyle = 'rgba(255,255,255,' + (0.01 + Math.random() * 0.05) + ')';
@@ -1394,7 +1435,7 @@
 
   /* ---------------- 铁皮储物柜 ---------------- */
   function lockerBank() {
-    const S = 512, c = cv(S, S), x = cx(c);
+    const S = 1024, c = cv(S, S), x = cx(c);
     x.fillStyle = '#9aa0a3'; x.fillRect(0, 0, S, S);
     const n = 4, w = S / n;
     for (let i = 0; i < n; i++) {
@@ -1413,7 +1454,7 @@
 
   /* ---------------- 大屏（黑镜面） ---------------- */
   function screenGlass() {
-    const W = 512, H = 288, c = cv(W, H), x = cx(c);
+    const W = 1024, H = 576, c = cv(W, H), x = cx(c);
     const g = x.createLinearGradient(0, 0, W, H);
     g.addColorStop(0, '#0a0f14'); g.addColorStop(0.45, '#11181f'); g.addColorStop(1, '#070a0e');
     x.fillStyle = g; x.fillRect(0, 0, W, H);
@@ -1425,7 +1466,7 @@
 
   /* ---------------- 教室地面：棕色木纹砖 + 灰色砖缝 ---------------- */
   function classFloor() {
-    const S = 512, c = cv(S, S), x = cx(c);
+    const S = 1024, c = cv(S, S), x = cx(c);
     x.fillStyle = '#8a6a48'; x.fillRect(0, 0, S, S);
     const t = mk(c);
     c.__tex = t;
@@ -1435,7 +1476,7 @@
 
   /* ---------------- 每层走廊：米色自流平 ---------------- */
   function beigeFloor() {
-    const S = 512, c = cv(S, S), x = cx(c);
+    const S = 1024, c = cv(S, S), x = cx(c);
     x.fillStyle = '#ded6ba'; x.fillRect(0, 0, S, S);
     for (let i = 0; i < 110; i++) blotch(x, Math.random() * S, Math.random() * S, 20 + Math.random() * 130, '196,188,164', 0.10);
     for (let i = 0; i < 40; i++) blotch(x, Math.random() * S, Math.random() * S, 10 + Math.random() * 46, '130,120,96', 0.06);
@@ -1449,7 +1490,7 @@
   }
 
   function stairStep() {
-    const S = 256, c = cv(S, S), x = cx(c);
+    const S = 512, c = cv(S, S), x = cx(c);
     x.fillStyle = '#cdb894'; x.fillRect(0, 0, S, S);
 
     function nose(g, W, H) {
@@ -1469,7 +1510,7 @@
 
   /* ---------------- 金属 ---------------- */
   function metal() {
-    const S = 256, c = cv(S, S), x = cx(c);
+    const S = 512, c = cv(S, S), x = cx(c);
     x.fillStyle = '#4e585f'; x.fillRect(0, 0, S, S);
     for (let i = 0; i < 30; i++) {
       x.fillStyle = 'rgba(255,255,255,' + (0.01 + Math.random() * 0.04) + ')';
@@ -1487,7 +1528,7 @@
 
   /* ---------------- 水泥地 ---------------- */
   function concreteFloor() {
-    const S = 512, c = cv(S, S), x = cx(c);
+    const S = 1024, c = cv(S, S), x = cx(c);
     x.fillStyle = '#8e8b82'; x.fillRect(0, 0, S, S);
     for (let i = 0; i < 70; i++) blotch(x, Math.random() * S, Math.random() * S, 20 + Math.random() * 110, '96,94,86', 0.26);
     for (let i = 0; i < 30; i++) blotch(x, Math.random() * S, Math.random() * S, 12 + Math.random() * 44, '180,178,168', 0.14);
@@ -1503,7 +1544,7 @@
 
   /* ---------------- 机房地面：灰白地砖 ---------------- */
   function labFloor() {
-    const S = 512, c = cv(S, S), x = cx(c);
+    const S = 1024, c = cv(S, S), x = cx(c);
     x.fillStyle = '#6f6f6a'; x.fillRect(0, 0, S, S);
     const n = 4, t = S / n;
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
@@ -1518,7 +1559,7 @@
 
   /* ---------------- 食堂黑色格栅吊顶 ---------------- */
   function canteenCeil() {
-    const S = 256, c = cv(S, S), x = cx(c);
+    const S = 512, c = cv(S, S), x = cx(c);
     x.fillStyle = '#141416'; x.fillRect(0, 0, S, S);
     for (let i = 0; i < 16; i++) {
       x.fillStyle = 'rgba(70,70,76,0.5)'; x.fillRect(i * 16, 0, 6, S);
@@ -1543,7 +1584,7 @@
 
   /* ---------------- 纸张 / 笔记本 ---------------- */
   function paper() {
-    const W = 256, H = 360, c = cv(W, H), x = cx(c);
+    const W = 512, H = 720, c = cv(W, H), x = cx(c);
     x.fillStyle = '#cfc9b4'; x.fillRect(0, 0, W, H);
     for (let i = 0; i < 16; i++) blotch(x, Math.random() * W, Math.random() * H, 12 + Math.random() * 50, '150,138,110', 0.25);
     x.strokeStyle = 'rgba(120,112,92,0.22)'; x.lineWidth = 1;
@@ -2133,7 +2174,7 @@
 
   /* ---------------- 厕所暗红地砖 ---------------- */
   function tileRed() {
-    const S = 512, c = cv(S, S), x = cx(c);
+    const S = 1024, c = cv(S, S), x = cx(c);
     x.fillStyle = '#5a2a24'; x.fillRect(0, 0, S, S);
     const n = 4, t = S / n;
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
@@ -2167,7 +2208,7 @@
 
   /* ---------------- 314 木格栅墙 ---------------- */
   function slatTex() {
-    const W = 512, H = 512, c = cv(W, H), x = cx(c);
+    const W = 1024, H = 1024, c = cv(W, H), x = cx(c);
     x.fillStyle = '#b08a5e'; x.fillRect(0, 0, W, H);
     const w = 26;
     for (let i = 0; i < W / w; i++) {
@@ -2210,7 +2251,7 @@
 
   /* ---------------- 314 藕粉色窗帘（带褶） ---------------- */
   function curtainTex() {
-    const W = 256, H = 512, c = cv(W, H), x = cx(c);
+    const W = 512, H = 1024, c = cv(W, H), x = cx(c);
     x.fillStyle = '#7e5c64'; x.fillRect(0, 0, W, H);
     for (let i = 0; i < 16; i++) {
       const bx = i * 16;
@@ -2667,6 +2708,8 @@
     flag: flagTex(),
     mist: mist(),
     plate: plate,
+    detailBump: detailBump(),
+    deriveBump: deriveBump,
     ipadWallpaper: ipadWallpaper(),
     ipadLock: ipadLock()
   };

@@ -9,7 +9,7 @@
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
   if (isTouch) document.body.classList.add('touch');
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouch ? 1.3 : 1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouch ? 1.3 : 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -38,11 +38,11 @@
   const flashlight = new THREE.SpotLight(0xffe6bc, 0, 30, Math.PI / 6.4, 0.55, 1.3);
   flashlight.position.set(0.24, -0.16, 0);
   flashlight.castShadow = true;
-  flashlight.shadow.mapSize.set(isTouch ? 512 : 1024, isTouch ? 512 : 1024);
+  flashlight.shadow.mapSize.set(isTouch ? 512 : 2048, isTouch ? 512 : 2048);
   flashlight.shadow.camera.near = 0.25;
   flashlight.shadow.camera.far = 26;
   flashlight.shadow.bias = -0.0016;
-  flashlight.shadow.radius = 2;
+  flashlight.shadow.radius = 3;
   const flashTarget = new THREE.Object3D();
   flashTarget.position.set(0.06, -0.05, -6);
   camera.add(flashTarget);
@@ -779,6 +779,28 @@
 
   /* ---------------- 构建世界 ---------------- */
   world = World.build(scene, G);
+
+  /* ---------------- 顶级画质：程序化环境反射（PMREM，所有 Standard 材质生效） ---------------- */
+  try {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color(0x05060a);
+    const envPlane = function (w, h, color, intensity, px, py, pz) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(intensity), side: THREE.DoubleSide }));
+      m.position.set(px, py, pz);
+      m.lookAt(0, 0, 0);
+      envScene.add(m);
+      return m;
+    };
+    envPlane(7, 2.6, 0xcfe0ee, 5.5, 0, 4.2, 0);      // 顶部冷色长条灯（灯管倒影来源）
+    envPlane(2.4, 1.6, 0xd8e6f2, 2.2, 3.6, 1.6, 2.4); // 侧窗冷光
+    envPlane(2.4, 1.6, 0x9aa8b8, 1.4, -3.6, 1.4, -2.2);
+    envPlane(3.2, 1.2, 0x8a7458, 0.8, 0, 1.0, 4.2);   // 地面暖色反弹
+    const envRT = pmrem.fromScene(envScene, 0.05);
+    scene.environment = envRT.texture;
+    pmrem.dispose();
+  } catch (e) { }
 
   /* ---------------- 性能：灯池 + 静态网格冻结（不损失画面精细度） ---------------- */
   // 1) 每层几十盏灯管的 PointLight 全部退出光照计算（亮度数值照常演化），
@@ -3807,7 +3829,7 @@
 
   let aimTick = 0;
   let perfAcc = 0, perfN = 0, prIdx = 0;
-  const PR_STEPS = isTouch ? [1.3, 1.15, 1.0, 0.85] : [1.75, 1.5, 1.25, 1.05];
+  const PR_STEPS = isTouch ? [1.3, 1.15, 1.0, 0.85] : [2, 1.75, 1.5, 1.25];
 
   function animate() {
     requestAnimationFrame(animate);

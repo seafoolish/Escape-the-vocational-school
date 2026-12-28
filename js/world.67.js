@@ -25,22 +25,31 @@ window.World = (function () {
 
   /* ---------------- 材质 ---------------- */
   function mats() {
-    const std = (map, r, m) => new THREE.MeshStandardMaterial({ map, roughness: r, metalness: m || 0.02 });
+    /* std：贴图材质自动挂派生凹凸 + 环境反射强度 */
+    const std = (map, r, m, bs) => {
+      const mt = new THREE.MeshStandardMaterial({
+        map, roughness: r, metalness: m || 0.02,
+        bumpMap: (map.userData && map.userData.bump) || null,
+        bumpScale: bs === undefined ? 0.18 : bs,
+        envMapIntensity: 0.5
+      });
+      return mt;
+    };
     M = {
-      wall: std(TEX.wall, 0.95),
-      floor: std(TEX.woodFloor, 0.78),
-      woodFloor: std(TEX.woodFloor, 0.78),
-      floorRoom: std(TEX.classFloor, 0.82),
-      floorLight: std(TEX.lightFloor, 0.8),
-      floorBeige: std(TEX.beigeFloor, 0.86),
-      tileRed: std(TEX.tileRed, 0.55),
-      floorLab: std(TEX.labFloor, 0.55),
-      deskWood: new THREE.MeshStandardMaterial({ color: 0xd8b57e, roughness: 0.72 }),
+      wall: std(TEX.wall, 0.88),
+      floor: std(TEX.woodFloor, 0.62),
+      woodFloor: std(TEX.woodFloor, 0.62),
+      floorRoom: std(TEX.classFloor, 0.66),
+      floorLight: std(TEX.lightFloor, 0.64),
+      floorBeige: std(TEX.beigeFloor, 0.72),
+      tileRed: std(TEX.tileRed, 0.34),
+      floorLab: std(TEX.labFloor, 0.42),
+      deskWood: new THREE.MeshStandardMaterial({ color: 0xd8b57e, roughness: 0.6 }),
       paperOld: new THREE.MeshStandardMaterial({ color: 0xc8bda0, roughness: 0.95 }),
       bookCover: new THREE.MeshStandardMaterial({ color: 0x2f4a4a, roughness: 0.72 }),
       partition: new THREE.MeshStandardMaterial({ color: 0xb9b2a2, roughness: 0.72 }),
       mirror: new THREE.MeshBasicMaterial({ map: TEX.mirror }),
-      porcelain: new THREE.MeshStandardMaterial({ color: 0xf0efe8, roughness: 0.26 }),
+      porcelain: new THREE.MeshStandardMaterial({ color: 0xf0efe8, roughness: 0.2 }),
       stone: new THREE.MeshStandardMaterial({ color: 0xd6d3ca, roughness: 0.7 }),
       hazard: new THREE.MeshStandardMaterial({ color: 0xd9b93a, roughness: 0.6 }),
       monitor: new THREE.MeshBasicMaterial({ color: 0x2f63a8 }),
@@ -48,21 +57,21 @@ window.World = (function () {
       cream: new THREE.MeshStandardMaterial({ color: 0xded3b8, roughness: 0.55 }),
       doorLeaf: new THREE.MeshStandardMaterial({ color: 0xb98d5c, roughness: 0.62 }),
       flag: new THREE.MeshStandardMaterial({ map: TEX.flag, roughness: 0.92, side: THREE.DoubleSide }),
-      ceil: std(TEX.ceiling, 1.0),
+      ceil: std(TEX.ceiling, 0.95),
       board: std(TEX.board, 0.9),
       news: std(TEX.news, 0.9),
-      desk: std(TEX.blueDesk, 0.55),
-      locker: std(TEX.locker, 0.6, 0.3),
+      desk: std(TEX.blueDesk, 0.48),
+      locker: std(TEX.locker, 0.55, 0.35),
       screen: new THREE.MeshBasicMaterial({ map: TEX.screen }),
-      stair: std(TEX.stair, 0.8),
-      metal: std(TEX.metal, 0.5, 0.45),
-      concrete: std(TEX.concrete, 0.92),
+      stair: std(TEX.stair, 0.7),
+      metal: std(TEX.metal, 0.45, 0.55),
+      concrete: std(TEX.concrete, 0.9),
       canteen: std(TEX.canteenCeil, 0.9),
       paper: std(TEX.paper, 0.95),
       roster: std(TEX.roster, 0.95),
       posterSC: new THREE.MeshStandardMaterial({ map: TEX.posterSC, roughness: 0.9 }),
       posterEye: new THREE.MeshStandardMaterial({ map: TEX.posterEye, roughness: 0.9 }),
-      white: new THREE.MeshStandardMaterial({ color: 0xe8e6de, roughness: 0.72 }),
+      white: new THREE.MeshStandardMaterial({ color: 0xe8e6de, roughness: 0.62 }),
       frameWhite: new THREE.MeshStandardMaterial({ color: 0xeceff2, roughness: 0.4, metalness: 0.25 }),
       blue: new THREE.MeshStandardMaterial({ color: 0x2f6db5, roughness: 0.5 }),
       blueLight: new THREE.MeshStandardMaterial({ color: 0x4a7fbd, roughness: 0.55 }),
@@ -76,7 +85,7 @@ window.World = (function () {
       steel: new THREE.MeshStandardMaterial({ color: 0xdde3e6, roughness: 0.22, metalness: 0.78 }),
       rail: new THREE.MeshStandardMaterial({ color: 0xc9d1d5, roughness: 0.18, metalness: 0.85 }),
       nose: new THREE.MeshStandardMaterial({ color: 0x3c4145, roughness: 0.85 }),
-      woodDesk: new THREE.MeshStandardMaterial({ map: TEX.woodFloor, color: 0xd8c3a4, roughness: 0.66 }),
+      woodDesk: new THREE.MeshStandardMaterial({ map: TEX.woodFloor, color: 0xd8c3a4, roughness: 0.6 }),
       woodDark: new THREE.MeshStandardMaterial({ color: 0x8a6039, roughness: 0.62 }),
       clothRed: new THREE.MeshStandardMaterial({ color: 0x761a1e, roughness: 0.88 }),
       clothWhite: new THREE.MeshStandardMaterial({ color: 0xe9e6dc, roughness: 0.92 }),
@@ -101,6 +110,30 @@ window.World = (function () {
       deskB: new THREE.MeshBasicMaterial({ map: TEX.deskB }),
       posterSkill: new THREE.MeshStandardMaterial({ map: TEX.posterSkill, roughness: 0.85 })
     };
+    /* 顶级画质后处理：
+       1) 所有 Standard 材质统一环境反射强度（金属强、织物弱）
+       2) 没挂贴图凹凸的纯色材质共用细微颗粒凹凸，塑料/金属/漆面按类别调强度 */
+    const db = TEX.detailBump;
+    const BUMP_BY_NAME = {
+      clothRed: 0.5, clothWhite: 0.5, creamCloth: 0.5, pinkCloth: 0.5, pillow: 0.5,
+      paperOld: 0.35, sweaterBeige: 0.4, sweaterGray: 0.4, pants: 0.4, hair: 0.3,
+      skin: 0.25, stone: 0.4, partition: 0.4, nose: 0.35,
+      steel: 0.12, rail: 0.1, metalLight: 0.15, gold: 0.12, frameWhite: 0.15,
+      porcelain: 0.1, glass: 0.05, black: 0.2, dark: 0.25, white: 0.25,
+      blue: 0.2, blueLight: 0.2, green: 0.25, red: 0.2, woodDark: 0.3
+    };
+    const ENV_BY_NAME = {
+      steel: 1.0, rail: 1.1, metalLight: 0.9, gold: 0.85, metal: 0.8, locker: 0.7,
+      frameWhite: 0.6, porcelain: 0.7, glass: 0.9, tileRed: 0.7, floorLab: 0.7,
+      clothRed: 0.25, clothWhite: 0.25, creamCloth: 0.25, pinkCloth: 0.25, pillow: 0.2,
+      paperOld: 0.2, sweaterBeige: 0.3, sweaterGray: 0.3, pants: 0.3, hair: 0.15, skin: 0.35
+    };
+    for (const k in M) {
+      const mt = M[k];
+      if (!mt || !mt.isMeshStandardMaterial) continue;
+      if (!mt.bumpMap) { mt.bumpMap = db; mt.bumpScale = (BUMP_BY_NAME[k] === undefined ? 0.3 : BUMP_BY_NAME[k]) * 0.28; }
+      mt.envMapIntensity = ENV_BY_NAME[k] === undefined ? 0.5 : ENV_BY_NAME[k];
+    }
   }
 
   /* ---------------- 基础工具（都写进当前楼层） ---------------- */
@@ -1793,29 +1826,42 @@ window.World = (function () {
 
     // 米黄色墙面瓷砖（照片同款通铺瓷砖）
     const wallTileMat = (function () {
-      const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+      const S = 512, TS = 128, TH = 64;
+      const c = document.createElement('canvas'); c.width = S; c.height = S;
       const g = c.getContext('2d');
-      g.fillStyle = '#c8bfa9'; g.fillRect(0, 0, 256, 256);
+      g.fillStyle = '#c8bfa9'; g.fillRect(0, 0, S, S);
       for (let r = 0; r < 4; r++) {
         for (let col = -1; col < 3; col++) {
-          const ox = col * 128 + (r % 2 ? 64 : 0);
+          const ox = col * (TS * 2) + (r % 2 ? TS : 0);
+          const oy = r * (TH * 2);
           const shade = 214 + ((r * 7 + col * 13) % 9) - 4;
           g.fillStyle = 'rgb(' + shade + ',' + (shade - 5) + ',' + (shade - 20) + ')';
-          g.fillRect(ox + 2, r * 64 + 2, 124, 60);
+          g.fillRect(ox + 4, oy + 4, TS * 2 - 8, TH * 2 - 8);
           g.fillStyle = 'rgba(255,255,255,0.18)';
-          g.fillRect(ox + 4, r * 64 + 4, 120, 3);
+          g.fillRect(ox + 8, oy + 8, TS * 2 - 16, 6);
         }
       }
       const t = new THREE.CanvasTexture(c);
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.encoding = THREE.sRGBEncoding;
-      return new THREE.MeshStandardMaterial({ map: t, roughness: 0.32, metalness: 0.02, side: THREE.DoubleSide });
+      t.anisotropy = 16;
+      if (window.TEX && TEX.deriveBump) TEX.deriveBump(c, t);
+      const mt = new THREE.MeshStandardMaterial({
+        map: t, roughness: 0.3, metalness: 0.02, side: THREE.DoubleSide,
+        bumpMap: t.userData.bump || null, bumpScale: 0.25, envMapIntensity: 0.6
+      });
+      return mt;
     })();
     function tileWall(w, h, x, y, z, ry, repX, repY) {
       const m = wallTileMat.clone();
       m.map = wallTileMat.map.clone();
       m.map.repeat.set(repX || Math.max(1, w / 1.2), repY || Math.max(1, h / 1.2));
       m.map.needsUpdate = true;
+      if (m.bumpMap) {
+        m.bumpMap = wallTileMat.bumpMap.clone();
+        m.bumpMap.repeat.set(repX || Math.max(1, w / 1.2), repY || Math.max(1, h / 1.2));
+        m.bumpMap.needsUpdate = true;
+      }
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
       mesh.position.set(x, y, z); if (ry) mesh.rotation.y = ry;
       mesh.receiveShadow = true; add(mesh); return mesh;
