@@ -89,7 +89,7 @@ window.VRM = (function () {
       pMatRestore.push({ mesh: o, orig: o.material });
       o.material = Array.isArray(o.material) ? clones : clones[0];
     });
-    // 其余蒙皮网格用世界裁剪面切掉颈部以上（堵住往下看脖腔的洞）
+    // 其余蒙皮网格用世界裁剪面切掉颈部以上（切口藏在衣领处，从上看是衬衫面）
     if (!pClipPlane) {
       pClipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1.30);
       pRoot.traverse(function (o) {
@@ -204,7 +204,7 @@ window.VRM = (function () {
     if (pRoot && pRoot.visible && mirrorT < 0) {
       if (fpMode && s.playerPos) {
         const yaw = (s.yaw || 0) + Math.PI;   // 模型原生朝 +Z，转到游戏朝向
-        pRoot.position.set(s.playerPos.x + Math.sin(yaw) * 0.08, (s.playerY || 0) + pFoot, s.playerPos.z + Math.cos(yaw) * 0.08);
+        pRoot.position.set(s.playerPos.x + Math.sin(yaw) * 0.12, (s.playerY || 0) + pFoot, s.playerPos.z + Math.cos(yaw) * 0.12);
         pRoot.rotation.set(0, yaw, 0);
         if (pClipPlane) pClipPlane.constant = pRoot.position.y + 1.30;
       }
@@ -220,10 +220,14 @@ window.VRM = (function () {
         const e = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, 0, rz || 0));
         b.quaternion.copy(q.multiply(e));
       };
-      set(pB.J_Bip_L_UpperArm, pRest.J_Bip_L_UpperArm, arm * 0.55, 0.06);
-      set(pB.J_Bip_R_UpperArm, pRest.J_Bip_R_UpperArm, -arm * 0.55, -0.06);
-      set(pB.J_Bip_L_LowerArm, pRest.J_Bip_L_LowerArm, Math.abs(arm) * 0.25 + 0.08, 0);
-      set(pB.J_Bip_R_LowerArm, pRest.J_Bip_R_LowerArm, Math.abs(arm) * 0.25 + 0.08, 0);
+      // 模型静止是 T-pose：第一人称先让双臂垂到体侧（不然平举的手臂糊满屏幕），再叠加走路摆动
+      const armSw = fpMode ? 0.3 : 0.55;
+      const downL = fpMode ? -1.02 : 0.06, downR = fpMode ? 1.02 : -0.06;
+      const bendL = fpMode ? -0.22 : 0, bendR = fpMode ? 0.22 : 0;
+      set(pB.J_Bip_L_UpperArm, pRest.J_Bip_L_UpperArm, arm * armSw, downL);
+      set(pB.J_Bip_R_UpperArm, pRest.J_Bip_R_UpperArm, -arm * armSw, downR);
+      set(pB.J_Bip_L_LowerArm, pRest.J_Bip_L_LowerArm, Math.abs(arm) * 0.25 + 0.08, bendL);
+      set(pB.J_Bip_R_LowerArm, pRest.J_Bip_R_LowerArm, Math.abs(arm) * 0.25 + 0.08, bendR);
       set(pB.J_Bip_L_UpperLeg, pRest.J_Bip_L_UpperLeg, leg, 0);
       set(pB.J_Bip_R_UpperLeg, pRest.J_Bip_R_UpperLeg, -leg, 0);
       set(pB.J_Bip_C_Spine, pRest.J_Bip_C_Spine, mv ? 0.05 : Math.sin(breath * 1.9) * 0.012, Math.sin(walkPhase * 0.5) * (mv ? 0.03 : 0));
