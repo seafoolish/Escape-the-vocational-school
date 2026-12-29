@@ -68,6 +68,9 @@
 
   const EYE = 1.62;
   const EYE_SIT = 1.16;
+  function standEyeH() {
+    return (window.VRM && VRM.isReady && VRM.isReady() && VRM.getEyeHeight) ? VRM.getEyeHeight() : EYE;
+  }
   const player = {
     pos: new THREE.Vector3(-5.3, 0, -8.2),
     yaw: 0, pitch: 0, bob: 0, bobY: 0, stepAcc: 0,
@@ -3164,7 +3167,7 @@
     // 相机
     shakeAmp *= Math.pow(0.0016, dt);
     const sh = shakeAmp;
-    const eyeH = (sitting ? EYE_SIT : EYE) - player.crouch * 0.55;
+    const eyeH = (sitting ? (standEyeH() - 0.36) : standEyeH()) - player.crouch * 0.44;
     camera.position.set(
       player.pos.x + (Math.random() - 0.5) * sh,
       eyeH + player.g + player.y + player.bobY - player.landDip + (Math.random() - 0.5) * sh,
@@ -3463,7 +3466,7 @@
     const baseY = player.g;
     const squatX = c.wp.x + c.dir.x * 0.10, squatZ = c.wp.z + c.dir.z * 0.10;
     const backX = c.wp.x + c.dir.x * 0.55, backZ = c.wp.z + c.dir.z * 0.55;
-    let eye = EYE, px, pz, yaw, pitch;
+    let eye = standEyeH(), px, pz, yaw, pitch;
     const kIn = smooth(0, 0.9, t);
     const kSq = smooth(0.9, 1.7, t);
     const kUp = smooth(4.1, 4.8, t);
@@ -3471,7 +3474,7 @@
     if (t < 4.1) {
       px = c.camFrom.x + (squatX - c.camFrom.x) * kIn;
       pz = c.camFrom.z + (squatZ - c.camFrom.z) * kIn;
-      eye = (EYE + (1.30 - EYE) * kIn) + (0.88 - 1.30) * kSq;
+      eye = (standEyeH() + (1.30 - standEyeH()) * kIn) + (0.88 - 1.30) * kSq;
       let dy = c.yawTo - c.yawFrom;
       while (dy > Math.PI) dy -= Math.PI * 2;
       while (dy < -Math.PI) dy += Math.PI * 2;
@@ -3481,7 +3484,7 @@
     } else {
       px = squatX + (backX - squatX) * kOut;
       pz = squatZ + (backZ - squatZ) * kOut;
-      eye = 0.88 + (EYE - 0.88) * kUp;
+      eye = 0.88 + (standEyeH() - 0.88) * kUp;
       yaw = c.yawTo;
       pitch = -0.72 + (-0.15 + 0.72) * kUp;
     }
@@ -3528,10 +3531,10 @@
     const k = Math.min(1, t / 0.9), e = k * k * (3 - 2 * k);
     camera.position.set(
       player.pos.x + c.fx * (0.3 + 0.5 * e),
-      player.g + (EYE + (1.5 - EYE) * e),
+      player.g + standEyeH(),
       player.pos.z + c.fz * (0.3 + 0.5 * e));
     const dx = player.pos.x - camera.position.x;
-    const dy = (player.g + 1.5) - camera.position.y;
+    const dy = (player.g + standEyeH()) - camera.position.y;
     const dz = player.pos.z - camera.position.z;
     const dl = Math.hypot(dx, dy, dz) || 1;
     camera.rotation.set(Math.asin(Math.max(-1, Math.min(1, dy / dl))), Math.atan2(-dx, -dz), 0);
@@ -4087,7 +4090,7 @@
       // 静止视角，只更新灯
       updateLamps(dt);
       updateDoors(dt);
-      camera.position.set(player.pos.x, (sitting ? EYE_SIT : EYE) - player.crouch * 0.55 + player.g + player.y + player.bobY - player.landDip, player.pos.z);
+      camera.position.set(player.pos.x, (sitting ? (standEyeH() - 0.36) : standEyeH()) - player.crouch * 0.44 + player.g + player.y + player.bobY - player.landDip, player.pos.z);
       camera.rotation.set(player.pitch, player.yaw, 0);
     }
     renderer.render(scene, camera);
@@ -4304,7 +4307,7 @@
   // 防止右键菜单 / 滚动
   window.addEventListener('contextmenu', e => e.preventDefault());
 
-  camera.position.set(player.pos.x, EYE, player.pos.z);
+  camera.position.set(player.pos.x, standEyeH(), player.pos.z);
   animate();
 
   /* 调试接口（不影响正常游玩） */
