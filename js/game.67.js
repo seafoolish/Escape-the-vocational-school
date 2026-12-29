@@ -4069,7 +4069,8 @@
           playerPos: player.pos,
           playerY: player.g + player.y,
           yaw: player.yaw,
-          crouch: player.crouch
+          crouch: player.crouch,
+          sitting: sitting
         });
       }
     } else if (mode === 'cutscene') {
@@ -4080,13 +4081,13 @@
       if (world.tickRigs) world.tickRigs(dt);
       updateLamps(dt);
       if (window.VRM) {
-        VRM.tick(dt, { moving: false, run: false, playerPos: player.pos, playerY: player.g + player.y, yaw: player.yaw, crouch: player.crouch });
+        VRM.tick(dt, { moving: false, run: false, playerPos: player.pos, playerY: player.g + player.y, yaw: player.yaw, crouch: player.crouch, sitting: sitting });
       }
     } else if (mode === 'menu' || mode === 'paused') {
       // 静止视角，只更新灯
       updateLamps(dt);
       updateDoors(dt);
-      camera.position.set(player.pos.x, EYE + player.g + player.bobY, player.pos.z);
+      camera.position.set(player.pos.x, (sitting ? EYE_SIT : EYE) - player.crouch * 0.55 + player.g + player.y + player.bobY - player.landDip, player.pos.z);
       camera.rotation.set(player.pitch, player.yaw, 0);
     }
     renderer.render(scene, camera);

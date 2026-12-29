@@ -10,6 +10,9 @@ window.VRM = (function () {
   let pMorph = [], bMorph = [];         // 带 morph 的蒙皮网格
   let pRest = {}, bRest = {};           // 骨骼 rest 四元数
   let pFoot = 0, bFoot = 0;             // 脚底偏移（缩放后）
+  let pFwdAngle = 0, pAnkleH = 0.08, pEyeAboveRoot = 1.62;
+  const pLegL1 = { L: 0.4, R: 0.4 }, pLegL2 = { L: 0.4, R: 0.4 };
+  const pFootRest = { L: { x: 0.08, z: 0 }, R: { x: -0.08, z: 0 } };
   let walkPhase = 0, breath = 0, ready = false;
   let mirrorT = -1, mirrorDone = null;
   let bossMode = 'hidden', bossT = 0, bossBlink = 2;
@@ -56,8 +59,45 @@ window.VRM = (function () {
     const done = function () { if (--pending === 0) { ready = true; onReady && onReady(); } };
     new THREE.GLTFLoader().load(playerUrl, function (g) {
       pRoot = g.scene;
-      pFoot = prep(pRoot, 1.56);
+      pFoot = prep(pRoot, 1.72);
       bonesOf(pRoot, pB, pRest);
+      pRoot.position.set(0, 0, 0);
+      pRoot.rotation.set(0, 0, 0);
+      for (const k in pB) if (pRest[k]) pB[k].quaternion.copy(pRest[k]);
+      pRoot.updateMatrixWorld(true);
+      const fL = pB.J_Bip_L_Foot, tL = pB.J_Bip_L_ToeBase, fR = pB.J_Bip_R_Foot, tR = pB.J_Bip_R_ToeBase;
+      let dx = 0, dz = 0;
+      if (fL && tL) { const a = fL.getWorldPosition(new THREE.Vector3()), b = tL.getWorldPosition(new THREE.Vector3()); dx += b.x - a.x; dz += b.z - a.z; }
+      if (fR && tR) { const a = fR.getWorldPosition(new THREE.Vector3()), b = tR.getWorldPosition(new THREE.Vector3()); dx += b.x - a.x; dz += b.z - a.z; }
+      pFwdAngle = Math.hypot(dx, dz) > 1e-4 ? Math.atan2(dx, dz) : 0;
+
+      const neckP = pB.J_Bip_C_Neck ? pB.J_Bip_C_Neck.getWorldPosition(new THREE.Vector3()) : null;
+      const headP = pB.J_Bip_C_Head ? pB.J_Bip_C_Head.getWorldPosition(new THREE.Vector3()) : null;
+      let eyeAboveHead = 0.05, mul = 1;
+      if (headP) {
+        const headH = headP.y + pFoot;
+        eyeAboveHead = neckP ? Math.max(0.035, Math.min(0.075, (headP.y - neckP.y) * 0.45)) : 0.05;
+        const eyeModelH = headH + eyeAboveHead;
+        mul = 1.62 / Math.max(0.5, eyeModelH);
+        pRoot.scale.multiplyScalar(mul);
+        pFoot *= mul;
+        pRoot.updateMatrixWorld(true);
+        pEyeAboveRoot = pB.J_Bip_C_Head.getWorldPosition(new THREE.Vector3()).y + eyeAboveHead * mul;
+      }
+      if (fL) pAnkleH = Math.max(0.03, fL.getWorldPosition(new THREE.Vector3()).y + pFoot);
+      if (fL && fR) {
+        const fl = fL.getWorldPosition(new THREE.Vector3()), fr = fR.getWorldPosition(new THREE.Vector3());
+        pFootRest.L.x = fl.x; pFootRest.L.z = fl.z;
+        pFootRest.R.x = fr.x; pFootRest.R.z = fr.z;
+      }
+      for (const side of ['L', 'R']) {
+        const u = pB['J_Bip_' + side + '_UpperLeg'], m = pB['J_Bip_' + side + '_LowerLeg'], f = pB['J_Bip_' + side + '_Foot'];
+        if (u && m && f) {
+          const uw = u.getWorldPosition(new THREE.Vector3()), mw = m.getWorldPosition(new THREE.Vector3()), fw = f.getWorldPosition(new THREE.Vector3());
+          pLegL1[side] = Math.max(0.15, uw.distanceTo(mw));
+          pLegL2[side] = Math.max(0.15, mw.distanceTo(fw));
+        }
+      }
       pMorph = morphsOf(pRoot);
       pRoot.visible = false;
       scene.add(pRoot);
@@ -112,6 +152,7 @@ window.VRM = (function () {
     scene.add(pRoot);
     fpMode = true;
     pRoot.visible = true;
+    if (pMatRestore.length) showHead();
     hideHead();
     setExpr(pMorph, {});
   }
@@ -120,7 +161,7 @@ window.VRM = (function () {
     fpMode = false;
     scene.add(pRoot);
     pRoot.position.set(pos.x, pos.y + pFoot, pos.z);
-    pRoot.rotation.set(0, yaw + Math.PI, 0);
+    pRoot.rotation.set(0, (yaw + Math.PI) - pFwdAngle, 0);
     showHead();
   }
 
@@ -202,44 +243,160 @@ window.VRM = (function () {
   function tick(dt, s) {
     if (!ready) return;
     if (pRoot && pRoot.visible && mirrorT < 0) {
-      if (fpMode && s.playerPos) {
-        const yaw = (s.yaw || 0) + Math.PI;   // 模型原生朝 +Z，转到游戏朝向
-        const ck = s.crouch || 0;
-        pRoot.position.set(s.playerPos.x + Math.sin(yaw) * 0.12, (s.playerY || 0) + pFoot - ck * 0.6, s.playerPos.z + Math.cos(yaw) * 0.12);
-        pRoot.rotation.set(0, yaw, 0);
-        // 蹲伏时身体整体下沉，裁剪口降到腹部，俯视看到的是裙摆和腿，不露头颈断面
-        if (pClipPlane) pClipPlane.constant = pRoot.position.y + 1.30 - ck * 0.08;
-      }
-      breath += dt;
-      const mv = s.moving ? 1 : 0;
-      walkPhase += dt * (mv ? (s.run ? 8.4 : 5.6) : 0);
-      const sw = mv ? (s.run ? 0.5 : 0.34) : 0;
-      const arm = Math.sin(walkPhase) * sw;
-      const leg = Math.sin(walkPhase + Math.PI) * sw * 1.15;
-      const set = function (b, rest, rx, rz) {
-        if (!b || !rest) return;
-        const q = rest.clone();
-        const e = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, 0, rz || 0));
-        b.quaternion.copy(q.multiply(e));
-      };
-      // 模型静止是 T-pose：第一人称先让双臂垂到体侧（不然平举的手臂糊满屏幕），再叠加走路摆动
-      const armSw = fpMode ? (s.run ? 0.5 : 0.3) : 0.55;
-      const downL = fpMode ? -1.02 : 0.06, downR = fpMode ? 1.02 : -0.06;
-      const bendL = fpMode ? -0.22 : 0, bendR = fpMode ? 0.22 : 0;
       const ck = s.crouch || 0;
-      set(pB.J_Bip_L_UpperArm, pRest.J_Bip_L_UpperArm, arm * armSw + ck * 0.35, downL);
-      set(pB.J_Bip_R_UpperArm, pRest.J_Bip_R_UpperArm, -arm * armSw + ck * 0.35, downR);
-      set(pB.J_Bip_L_LowerArm, pRest.J_Bip_L_LowerArm, Math.abs(arm) * 0.25 + 0.08, bendL);
-      set(pB.J_Bip_R_LowerArm, pRest.J_Bip_R_LowerArm, Math.abs(arm) * 0.25 + 0.08, bendR);
-      set(pB.J_Bip_L_UpperLeg, pRest.J_Bip_L_UpperLeg, leg + ck * 1.3, 0.04 * ck);
-      set(pB.J_Bip_R_UpperLeg, pRest.J_Bip_R_UpperLeg, -leg + ck * 1.3, -0.04 * ck);
-      set(pB.J_Bip_L_LowerLeg, pRest.J_Bip_L_LowerLeg, ck * -2.05, 0);
-      set(pB.J_Bip_R_LowerLeg, pRest.J_Bip_R_LowerLeg, ck * -2.05, 0);
-      set(pB.J_Bip_C_Spine, pRest.J_Bip_C_Spine, (mv ? 0.05 : Math.sin(breath * 1.9) * 0.012) + (s.run ? 0.13 : 0) + ck * 0.32, Math.sin(walkPhase * 0.5) * (mv ? 0.03 : 0));
-      // 裙摆/头发的轻微物理感
-      const skirt = Math.sin(walkPhase * 0.9) * (mv ? 0.06 : 0.012) + Math.sin(breath * 1.3) * 0.008;
-      ['J_Sec_L_CoatSkirtFront_01', 'J_Sec_R_CoatSkirtFront_01'].forEach(n => { if (pB[n]) pB[n].rotation.x = skirt * 0.7; });
-      ['J_Sec_L_CoatSkirtBack_01', 'J_Sec_R_CoatSkirtBack_01'].forEach(n => { if (pB[n]) pB[n].rotation.x = -skirt; });
+      const groundY = (s.playerY || 0);
+      const camEyeY = camera ? camera.position.y : (groundY + 1.62);
+      if (fpMode && s.playerPos) {
+        const camYaw = s.yaw || 0;
+        const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);   // 相机水平前方
+        const wantRy = Math.atan2(fx, fz) - pFwdAngle;
+        pRoot.rotation.set(0, wantRy, 0);
+        // 模型眼球高度始终对齐相机眼球：站/蹲/坐时眼睛、颈根、胸口的相对关系完全一致
+        pRoot.position.set(camera.position.x, camEyeY - pEyeAboveRoot, camera.position.z);
+      }
+      // 每帧先恢复 rest 四元数，避免累积误差；再在世界空间按目标方向对齐每段骨骼（不依赖各骨骼局部欧拉轴约定）
+      for (const k in pB) { if (pRest[k]) pB[k].quaternion.copy(pRest[k]); }
+      pRoot.updateMatrixWorld(true);
+
+      const rootQ = pRoot.getWorldQuaternion(new THREE.Quaternion());
+      const xAxisW = new THREE.Vector3(1, 0, 0).applyQuaternion(rootQ).normalize();
+
+      // 求 L 侧在 root 局部 x 的正负号（兼容不同导出轴向）
+      let sideL = 1;
+      if (pB.J_Bip_L_UpperArm) {
+        const lw = pB.J_Bip_L_UpperArm.getWorldPosition(new THREE.Vector3());
+        const ll = pRoot.worldToLocal(lw.clone());
+        sideL = ll.x >= 0 ? 1 : -1;
+      }
+
+      const aimWorldDir = function (b, childB, wx, wy, wz) {
+        if (!b) return;
+        if (b.parent) b.parent.updateMatrixWorld(true);
+        b.updateMatrixWorld(true);
+        const p0 = b.getWorldPosition(new THREE.Vector3());
+        const p1 = childB ? childB.getWorldPosition(new THREE.Vector3()) : b.localToWorld(new THREE.Vector3(0, -0.2, 0));
+        const curDir = p1.sub(p0).normalize();
+        const wantDir = new THREE.Vector3(wx, wy, wz).normalize();
+        const dq = new THREE.Quaternion().setFromUnitVectors(curDir, wantDir);
+        const bq = b.getWorldQuaternion(new THREE.Quaternion());
+        const pq = b.parent.getWorldQuaternion(new THREE.Quaternion());
+        b.quaternion.copy(pq.invert().multiply(dq).multiply(bq));
+        b.updateMatrixWorld(true);
+      };
+      const aimSeg = function (b, childB, tx, ty, tz, swing) {
+        if (!b) return;
+        const wantLocal = new THREE.Vector3(tx, ty, tz);
+        if (swing) wantLocal.applyAxisAngle(new THREE.Vector3(1, 0, 0), swing);
+        const wantDir = wantLocal.normalize().applyQuaternion(rootQ);
+        aimWorldDir(b, childB, wantDir.x, wantDir.y, wantDir.z);
+      };
+      const rotBoneX = function (b, angle) {
+        if (!b || !angle) return;
+        b.parent.updateMatrixWorld(true);
+        b.updateMatrixWorld(true);
+        const dq = new THREE.Quaternion().setFromAxisAngle(xAxisW, angle);
+        const bq = b.getWorldQuaternion(new THREE.Quaternion());
+        const pq = b.parent.getWorldQuaternion(new THREE.Quaternion());
+        b.quaternion.copy(pq.invert().multiply(dq).multiply(bq));
+        b.updateMatrixWorld(true);
+      };
+
+      const mv = s.moving && !s.sitting ? 1 : 0;
+      walkPhase += dt * (mv ? (s.run ? 8.4 : 5.6) : 0);
+      breath += dt;
+      const sw = mv ? (s.run ? 0.45 : 0.30) : 0;
+      const legSwing = Math.sin(walkPhase) * sw;
+      const armSwing = -legSwing * 0.8;
+
+      // 脊柱：呼吸微动 + 跑步前倾；蹲伏只微微前倾（髋部高度已由相机眼高统一下沉）
+      rotBoneX(pB.J_Bip_C_Spine, (mv ? 0.04 : Math.sin(breath * 1.9) * 0.01) + (s.run ? 0.10 : 0) + ck * 0.08);
+      rotBoneX(pB.J_Bip_C_Chest, ck * 0.05);
+
+      if (fpMode && s.playerPos) {
+        const camYaw = s.yaw || 0;
+        const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
+        const eyeX = camera.position.x, eyeZ = camera.position.z;
+
+        // 胸骨轴放在眼睛水平前方固定距离，使适度低头即可看到领口/蝴蝶结/胸口
+        const chestB = pB.J_Bip_C_UpperChest || pB.J_Bip_C_Chest || pB.J_Bip_C_Spine;
+        const forwardDist = s.sitting ? 0.13 : 0.155;
+        pRoot.position.y = camEyeY - pEyeAboveRoot;
+        pRoot.updateMatrixWorld(true);
+        if (chestB) {
+          const cp = chestB.getWorldPosition(new THREE.Vector3());
+          pRoot.position.x += (eyeX + fx * forwardDist) - cp.x;
+          pRoot.position.z += (eyeZ + fz * forwardDist) - cp.z;
+        } else {
+          pRoot.position.x = eyeX + fx * 0.12;
+          pRoot.position.z = eyeZ + fz * 0.12;
+        }
+        pRoot.updateMatrixWorld(true);
+        const rootRy = pRoot.rotation.y;
+
+        // 双腿两段解析 IK：髋部随眼高就位后，反解膝盖/脚踝使双脚仍落在地面上
+        for (const side of ['L', 'R']) {
+          const u = pB['J_Bip_' + side + '_UpperLeg'], m = pB['J_Bip_' + side + '_LowerLeg'], f = pB['J_Bip_' + side + '_Foot'];
+          if (!u || !m || !f) continue;
+          const L1 = pLegL1[side], L2 = pLegL2[side];
+          const restF = pFootRest[side];
+          const offX = restF.x * Math.cos(rootRy) + restF.z * Math.sin(rootRy);
+          const offZ = -restF.x * Math.sin(rootRy) + restF.z * Math.cos(rootRy);
+          const lsw = side === 'L' ? legSwing : -legSwing;
+          const fwdShift = (s.sitting ? 0.24 : (-0.03 - ck * 0.06)) + lsw * 0.24;
+          const tx = pRoot.position.x + offX + fx * fwdShift;
+          const ty = groundY + pAnkleH;
+          const tz = pRoot.position.z + offZ + fz * fwdShift;
+
+          pRoot.updateMatrixWorld(true);
+          const H = u.getWorldPosition(new THREE.Vector3());
+          const dVec = new THREE.Vector3(tx - H.x, ty - H.y, tz - H.z);
+          let d = dVec.length();
+          const maxD = (L1 + L2) * 0.995;
+          if (d < 0.05) { dVec.set(0, -1, 0); d = 0.05; }
+          const dirD = dVec.clone().normalize();
+          const dc = Math.max(0.08, Math.min(maxD, d));
+          const cosA = Math.max(-1, Math.min(1, (L1 * L1 + dc * dc - L2 * L2) / (2 * L1 * dc)));
+          const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+          const pole = new THREE.Vector3(fx, 0.12, fz);
+          const perp = pole.sub(dirD.clone().multiplyScalar(pole.dot(dirD))).normalize();
+          const K = H.clone().addScaledVector(dirD, L1 * cosA).addScaledVector(perp, L1 * sinA);
+          aimWorldDir(u, m, K.x - H.x, K.y - H.y, K.z - H.z);
+          const kneeNow = m.getWorldPosition(new THREE.Vector3());
+          aimWorldDir(m, f, tx - kneeNow.x, ty - kneeNow.y, tz - kneeNow.z);
+          aimWorldDir(f, pB['J_Bip_' + side + '_ToeBase'], fx, -0.1, fz);
+        }
+      } else if (s.sitting) {
+        for (const side of ['L', 'R']) {
+          const sg = side === 'L' ? sideL : -sideL;
+          aimSeg(pB['J_Bip_' + side + '_UpperLeg'], pB['J_Bip_' + side + '_LowerLeg'], sg * 0.05, -0.08, 0.99, 0);
+          aimSeg(pB['J_Bip_' + side + '_LowerLeg'], pB['J_Bip_' + side + '_Foot'], sg * 0.03, -0.98, 0.10, 0);
+        }
+      } else {
+        for (const side of ['L', 'R']) {
+          const lsw = side === 'L' ? legSwing : -legSwing;
+          aimSeg(pB['J_Bip_' + side + '_UpperLeg'], pB['J_Bip_' + side + '_LowerLeg'], 0, -0.99, 0.05, lsw);
+          aimSeg(pB['J_Bip_' + side + '_LowerLeg'], pB['J_Bip_' + side + '_Foot'], 0, -0.99, -0.02, -lsw * 0.5);
+        }
+      }
+
+      // 手臂：始终垂在体侧略向外 6~8°、略向前，前后自然摆动；不往镜头前方甩
+      for (const side of ['L', 'R']) {
+        const sg = side === 'L' ? sideL : -sideL;
+        const asw = side === 'L' ? armSwing : -armSwing;
+        aimSeg(pB['J_Bip_' + side + '_UpperArm'], pB['J_Bip_' + side + '_LowerArm'], sg * 0.11, -0.99, 0.04, asw);
+        aimSeg(pB['J_Bip_' + side + '_LowerArm'], pB['J_Bip_' + side + '_Hand'], sg * 0.08, -0.95, 0.28, asw * 0.5);
+      }
+
+      // 在颈根下方裁剪（保留完整衣领和蝴蝶结），并保证裁剪面始终在相机眼睛下方至少 12cm
+      if (pClipPlane && fpMode) {
+        const neckB = pB.J_Bip_C_Neck || pB.J_Bip_C_Chest;
+        const ny = neckB ? neckB.getWorldPosition(new THREE.Vector3()).y : (camEyeY - 0.12);
+        pClipPlane.constant = Math.min(ny - 0.03, camEyeY - 0.12);
+      }
+      // 裙摆轻微摆动
+      const skirt = Math.sin(walkPhase * 0.9) * (mv ? 0.05 : 0.008) + Math.sin(breath * 1.3) * 0.006;
+      ['J_Sec_L_CoatSkirtFront_01', 'J_Sec_R_CoatSkirtFront_01'].forEach(n => { if (pB[n]) pB[n].rotation.x = skirt * 0.6; });
+      ['J_Sec_L_CoatSkirtBack_01', 'J_Sec_R_CoatSkirtBack_01'].forEach(n => { if (pB[n]) pB[n].rotation.x = -skirt * 0.6; });
     }
     if (mirrorT >= 0) mirrorTick(dt);
     bossTick(dt, s.playerPos);
@@ -272,6 +429,19 @@ window.VRM = (function () {
           const b = new THREE.Box3().setFromObject(pRoot);
           return b.min.x.toFixed(1) + '..' + b.max.x.toFixed(1) + ',' + b.min.y.toFixed(1) + '..' + b.max.y.toFixed(1) + ',' + b.min.z.toFixed(1) + '..' + b.max.z.toFixed(1);
         })();
+    },
+    _dbgView: function () {
+      if (!pRoot) return null;
+      const r3 = function (v) { return [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)]; };
+      const wp = function (b) { return b ? r3(b.getWorldPosition(new THREE.Vector3())) : null; };
+      return {
+        fwdAngle: +pFwdAngle.toFixed(3), pFoot: +pFoot.toFixed(3), ankleH: +pAnkleH.toFixed(3),
+        rootPos: r3(pRoot.position), rootRy: +pRoot.rotation.y.toFixed(3),
+        camPos: r3(camera.position), camPitch: +camera.rotation.x.toFixed(3), camYaw: +camera.rotation.y.toFixed(3),
+        chest: wp(pB.J_Bip_C_UpperChest || pB.J_Bip_C_Chest), neck: wp(pB.J_Bip_C_Neck),
+        head: wp(pB.J_Bip_C_Head), hips: wp(pB.J_Bip_C_Hips),
+        footL: wp(pB.J_Bip_L_Foot), clipY: pClipPlane ? +pClipPlane.constant.toFixed(3) : null
+      };
     },
     _dbgBoss: function () {
       const bp = bRoot ? bRoot.position : null;
