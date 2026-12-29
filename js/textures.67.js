@@ -924,29 +924,41 @@
     return mk(c);
   }
 
-  /* ---------------- 白墙 + 米色瓷砖墙裙 ---------------- */
+  /* ---------------- 走廊/通用白墙：干净平滑白色乳胶漆（纯平铺、无墙裙色带） ---------------- */
   function wallWhite() {
     const S = 1024, c = cv(S, S), x = cx(c);
-    x.fillStyle = '#e6e4dc'; x.fillRect(0, 0, S, S);
-
-    function dado(g, W, H) {
-      const top = H * 0.66;
-      g.fillStyle = '#cdb08c'; g.fillRect(0, top, W, H - top);        // 暖褐色墙裙（刷漆）
-      for (let i = 0; i < 90; i++) {
-        g.fillStyle = 'rgba(' + (i % 2 ? '160,132,100' : '222,202,172') + ',' + (0.03 + Math.random() * 0.05) + ')';
-        g.beginPath(); g.ellipse(Math.random() * W, top + Math.random() * (H - top), 12 + Math.random() * 40, 4 + Math.random() * 14, 0, 0, 7); g.fill();
-      }
-      g.fillStyle = 'rgba(120,96,66,0.45)'; g.fillRect(0, top - 3, W, 4);   // 上沿压条
-      g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(0, top + 1, W, 2);
-      g.fillStyle = 'rgba(90,72,48,0.25)'; g.fillRect(0, H - 10, W, 10);    // 踢脚
-    }
-    dado(x, S, S);
-
+    x.fillStyle = '#eceee9'; x.fillRect(0, 0, S, S);
+    noise(x, S, S, 2);
     const t = mk(c);
     c.__tex = t;
-    photoInto(c, 'tex/painted_plaster_wall.jpg', function (g, W, H) {
-      dado(g, W, H);
-    });
+    photoInto(c, 'tex/wall_paint_white.jpg');
+    return t;
+  }
+
+  /* ---------------- 教室白墙砖：白色亮面方砖 + 浅灰细砖缝（纯平铺） ---------------- */
+  function wallTileWhite() {
+    const S = 1024, n = 12, step = S / n, c = cv(S, S), x = cx(c);
+    x.fillStyle = '#9fa6a8'; x.fillRect(0, 0, S, S);
+    for (let r = 0; r < n; r++) for (let col = 0; col < n; col++) {
+      x.fillStyle = '#eceeed'; x.fillRect(col * step + 3, r * step + 3, step - 6, step - 6);
+    }
+    const t = mk(c);
+    c.__tex = t;
+    photoInto(c, 'tex/wall_tile_white.jpg');
+    return t;
+  }
+
+  /* ---------------- 走廊浅驼色护墙板：细竖纹浅木色（纯平铺，配独立压条/踢脚线） ---------------- */
+  function wallDadoTan() {
+    const S = 1024, c = cv(S, S), x = cx(c);
+    x.fillStyle = '#cbab8a'; x.fillRect(0, 0, S, S);
+    for (let i = 0; i < 160; i++) {
+      x.fillStyle = 'rgba(160,125,92,' + (0.03 + Math.random() * 0.04) + ')';
+      x.fillRect(Math.random() * S, 0, 1 + Math.random() * 3, S);
+    }
+    const t = mk(c);
+    c.__tex = t;
+    photoInto(c, 'tex/wall_dado_tan.jpg');
     return t;
   }
 
@@ -2675,6 +2687,8 @@
     zhangLock: zhangLock(),
     beigeFloor: beigeFloor(),
     wall: wallWhite(),
+    wallTileWhite: wallTileWhite(),
+    wallDadoTan: wallDadoTan(),
     ceiling: ceiling(),
     board: chalkboard(),
     news: newsBoard(),

@@ -36,7 +36,11 @@ window.World = (function () {
       return mt;
     };
     M = {
-      wall: std(TEX.wall, 0.88),
+      wall: std(TEX.wall, 0.86, 0.02, 0.018),
+      wallTileWhite: std(TEX.wallTileWhite, 0.42, 0.02, 0.02),
+      wallDadoTan: std(TEX.wallDadoTan, 0.48, 0.02, 0.012),
+      skirtDark: new THREE.MeshStandardMaterial({ color: 0x4c4f52, roughness: 0.55 }),
+      dadoTrim: new THREE.MeshStandardMaterial({ color: 0xf0f1ee, roughness: 0.38 }),
       floor: std(TEX.woodFloor, 0.62),
       woodFloor: std(TEX.woodFloor, 0.62),
       floorRoom: std(TEX.classFloor, 0.66),
@@ -116,6 +120,7 @@ window.World = (function () {
     const db = TEX.detailBump;
     const BUMP_BY_NAME = {
       clothRed: 0.5, clothWhite: 0.5, creamCloth: 0.5, pinkCloth: 0.5, pillow: 0.5,
+      doorLeaf: 0.05, metalLight: 0.06,
       paperOld: 0.35, sweaterBeige: 0.4, sweaterGray: 0.4, pants: 0.4, hair: 0.3,
       skin: 0.25, stone: 0.4, partition: 0.4, nose: 0.35,
       steel: 0.12, rail: 0.1, metalLight: 0.15, gold: 0.12, frameWhite: 0.15,
@@ -178,7 +183,7 @@ window.World = (function () {
     const dx = x2 - x1, dz = z2 - z1;
     const len = Math.hypot(dx, dz) + t;
     const g = new THREE.BoxGeometry(len, h, t);
-    uvBox(g, len / 3, h / WALL_H, t / 3);
+    uvBox(g, len / 2.4, h / 2.4, t / 2.4);
     const m = new THREE.Mesh(g, opt.mat || M.wall);
     m.position.set((x1 + x2) / 2, h / 2 + (opt.y || 0), (z1 + z2) / 2);
     m.rotation.y = Math.atan2(-dz, dx);
@@ -190,6 +195,47 @@ window.World = (function () {
       minZ: Math.min(z1, z2) - pad, maxZ: Math.max(z1, z2) + pad
     });
     return m;
+  }
+
+  /* 墙面独立饰面（不烘进墙体贴图，门楣/半墙不会串墙裙色）：sideSign 选择墙法线哪一侧朝向房间 */
+  function cladPlane(x1, z1, x2, z2, sideSign, thick, y0, h, mat, unitW, unitH) {
+    const dx = x2 - x1, dz = z2 - z1, L = Math.hypot(dx, dz);
+    if (L < 0.05) return null;
+    const px = sideSign * (-dz / L), pz = sideSign * (dx / L);
+    const off = thick / 2 + 0.004;
+    const geo = new THREE.PlaneGeometry(L, h);
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * L / unitW, uv.getY(i) * h / unitH);
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set((x1 + x2) / 2 + px * off, y0 + h / 2, (z1 + z2) / 2 + pz * off);
+    m.rotation.y = Math.atan2(px, pz);
+    m.receiveShadow = true; m.castShadow = false;
+    add(m);
+    return m;
+  }
+  function cladBar(x1, z1, x2, z2, sideSign, thick, outDist, depth, y0, h, mat) {
+    const dx = x2 - x1, dz = z2 - z1, L = Math.hypot(dx, dz);
+    if (L < 0.05) return null;
+    const px = sideSign * (-dz / L), pz = sideSign * (dx / L);
+    const cx = (x1 + x2) / 2 + px * (thick / 2 + outDist);
+    const cz = (z1 + z2) / 2 + pz * (thick / 2 + outDist);
+    return box(L, h, depth, cx, y0 + h / 2, cz, mat, { uv: false, cast: false, ry: Math.atan2(-dz, dx) });
+  }
+
+  // 走廊实拍：浅驼色护墙板（高 0.90m）+ 顶部白色压条 + 底部深灰踢脚线，上半墙保持白漆
+  function corridorDado(x1, z1, x2, z2, sideSign, thick) {
+    const t = thick || T;
+    cladPlane(x1, z1, x2, z2, sideSign, t, 0.085, 0.775, M.wallDadoTan, 2.0, 0.775);
+    cladBar(x1, z1, x2, z2, sideSign, t, 0.009, 0.018, 0.86, 0.034, M.dadoTrim);
+    cladBar(x1, z1, x2, z2, sideSign, t, 0.006, 0.012, 0, 0.085, M.skirtDark);
+  }
+
+  // 教室实拍：白色方砖墙（20cm 方砖、浅灰细缝）通铺内侧墙面 + 1.45m 细腰线
+  function classroomTiles(x1, z1, x2, z2, sideSign, thick, h, waist) {
+    const t = thick || T;
+    const hh = h || (WALL_H - 0.02);
+    cladPlane(x1, z1, x2, z2, sideSign, t, 0.0, hh, M.wallTileWhite, 2.4, 2.4);
+    if (waist !== false) cladBar(x1, z1, x2, z2, sideSign, t, 0.007, 0.014, 1.45, 0.02, M.dadoTrim);
   }
 
   function slab(x1, z1, x2, z2, mat, y, up) {
@@ -1154,25 +1200,25 @@ window.World = (function () {
     const X2 = (opt.x2 === undefined ? BX2 : opt.x2);
     slab(X1, CZ1, X2, CZ2, M.floorBeige, 0);
     slab(X1, CZ1, X2, CZ2, M.ceil, WALL_H, true);
-    // 墙脚白踢脚
-    box(X2 - X1, 0.1, 0.04, (X1 + X2) / 2, 0.05, CZ1 + 0.12, M.white, { uv: false, cast: false });
-    box(X2 - X1, 0.1, 0.04, (X1 + X2) / 2, 0.05, CZ2 - 0.12, M.white, { uv: false, cast: false });
 
     // 北墙（教室一侧），按层给门洞
     const openings = opt.openings || [];   // [{x1,x2}]
     openings.sort((a, b) => a.x1 - b.x1);
     let cursor = X1;
     for (const o of openings) {
-      if (o.x1 > cursor) wall(cursor, CZ1, o.x1, CZ1);
+      if (o.x1 > cursor) {
+        wall(cursor, CZ1, o.x1, CZ1);
+        corridorDado(cursor, CZ1, o.x1, CZ1, 1, T);
+      }
       // 门楣
       box(o.x2 - o.x1, 1.3, T, (o.x1 + o.x2) / 2, 2.75, CZ1, M.wall, { unit: 3 });
       cursor = o.x2;
     }
-    if (cursor < X2) wall(cursor, CZ1, X2, CZ1);
+    if (cursor < X2) { wall(cursor, CZ1, X2, CZ1); corridorDado(cursor, CZ1, X2, CZ1, 1, T); }
 
     // 走廊两端
-    wall(X1, CZ1, X1, CZ2);
-    wall(X2, CZ1, X2, CZ2);
+    wall(X1, CZ1, X1, CZ2); corridorDado(X1, CZ1, X1, CZ2, -1, T);
+    wall(X2, CZ1, X2, CZ2); corridorDado(X2, CZ1, X2, CZ2, 1, T);
 
     // 南墙（外墙 + 窗）：楼梯口、大门、以及南侧房间的门洞
     const gaps = [{ x1: SX1, x2: SX2, h: 0.5 }, { x1: SW1, x2: SW2, h: 0.5 }];
@@ -1181,12 +1227,12 @@ window.World = (function () {
     gaps.sort((a, b) => a.x1 - b.x1);
     let c2 = X1;
     for (const gp of gaps) {
-      if (gp.x1 > c2) wall(c2, CZ2, gp.x1, CZ2);
+      if (gp.x1 > c2) { wall(c2, CZ2, gp.x1, CZ2); corridorDado(c2, CZ2, gp.x1, CZ2, -1, T); }
       if (gp.door) box(gp.x2 - gp.x1, 1.3, T, (gp.x1 + gp.x2) / 2, 2.75, CZ2, M.wall, { unit: 3 });
       else box(gp.x2 - gp.x1, gp.h, T, (gp.x1 + gp.x2) / 2, WALL_H - gp.h / 2, CZ2, M.wall, { unit: 3 });
       c2 = gp.x2;
     }
-    if (c2 < X2) wall(c2, CZ2, X2, CZ2);
+    if (c2 < X2) { wall(c2, CZ2, X2, CZ2); corridorDado(c2, CZ2, X2, CZ2, -1, T); }
 
     // 南墙窗（对着走廊外）
     for (let wx = X1 + 1.8; wx < X2 - 1.8; wx += 3.6) {
@@ -1367,16 +1413,14 @@ window.World = (function () {
     const openS = (o.south || []).slice().sort((a, b) => a.x1 - b.x1);
     slab(BX1, CZ1, BX2, CZ2, M.floorBeige, 0);
     slab(BX1, CZ1, BX2, CZ2, M.ceil, WALL_H, true);
-    box(BX2 - BX1, 0.1, 0.04, (BX1 + BX2) / 2, 0.05, CZ1 + 0.12, M.white, { uv: false, cast: false });
-    box(BX2 - BX1, 0.1, 0.04, (BX1 + BX2) / 2, 0.05, CZ2 - 0.12, M.white, { uv: false, cast: false });
 
     let c = BX1;
     for (const op of openN) {
-      if (op.x1 > c) wall(c, CZ1, op.x1, CZ1);
+      if (op.x1 > c) { wall(c, CZ1, op.x1, CZ1); corridorDado(c, CZ1, op.x1, CZ1, 1, T); }
       box(op.x2 - op.x1, 1.3, T, (op.x1 + op.x2) / 2, 2.75, CZ1, M.wall, { unit: 3 });
       c = op.x2;
     }
-    if (c < BX2) wall(c, CZ1, BX2, CZ1);
+    if (c < BX2) { wall(c, CZ1, BX2, CZ1); corridorDado(c, CZ1, BX2, CZ1, 1, T); }
 
     // 南墙：房间门洞 + 两处楼梯口，一起按顺序砌，缝一个不留
     const sAll = openS.concat([
@@ -1385,15 +1429,15 @@ window.World = (function () {
     ]).sort((a, b) => a.x1 - b.x1);
     c = BX1;
     for (const op of sAll) {
-      if (op.x1 > c) wall(c, CZ2, op.x1, CZ2);
+      if (op.x1 > c) { wall(c, CZ2, op.x1, CZ2); corridorDado(c, CZ2, op.x1, CZ2, -1, T); }
       if (op.stair) box(op.x2 - op.x1, 0.55, T, (op.x1 + op.x2) / 2, 3.125, CZ2, M.wall, { unit: 3 });
       else box(op.x2 - op.x1, 1.3, T, (op.x1 + op.x2) / 2, 2.75, CZ2, M.wall, { unit: 3 });
       c = op.x2;
     }
-    if (c < BX2) wall(c, CZ2, BX2, CZ2);
+    if (c < BX2) { wall(c, CZ2, BX2, CZ2); corridorDado(c, CZ2, BX2, CZ2, -1, T); }
 
-    wall(BX1, CZ1, BX1, CZ2);
-    wall(BX2, CZ1, BX2, CZ2);
+    wall(BX1, CZ1, BX1, CZ2); corridorDado(BX1, CZ1, BX1, CZ2, -1, T);
+    wall(BX2, CZ1, BX2, CZ2); corridorDado(BX2, CZ1, BX2, CZ2, 1, T);
 
     for (let lx = BX1 + 3; lx <= BX2 - 1.5; lx += 7.2) tube(lx, 2.86, 0, { w: 1.1, on: false, flick: 0.15 });
     for (const ex of [-8.0, 6.0]) {
@@ -1531,12 +1575,15 @@ window.World = (function () {
     const nm = o.nm || '';
     slab(x1, z1, x2, z2, o.floorMat || M.floorRoom, 0);
     slab(x1, z1, x2, z2, M.ceil, WALL_H, true);
-    if (sideS) wall(x1, z2, x2, z2); else wall(x1, z1, x2, z1);
-    wall(x1, z1, x1, z2);
-    wall(x2, z1, x2, z2);
+    if (sideS) { wall(x1, z2, x2, z2); classroomTiles(x1, z2, x2, z2, -1, T, 0.88, false); }
+    else { wall(x1, z1, x2, z1); classroomTiles(x1, z1, x2, z1, 1, T, 0.88, false); }
+    wall(x1, z1, x1, z2); classroomTiles(x1, z1, x1, z2, -1, T);
+    wall(x2, z1, x2, z2); classroomTiles(x2, z1, x2, z2, 1, T);
 
     for (const wx of [x1 + 3.6, x1 + 6.3]) {
       box(2.4, 0.95, T, wx, 0.475, cz0, M.wall, { unit: 2.0 });
+      corridorDado(wx - 1.2, cz0, wx + 1.2, cz0, sideS ? -1 : 1, T);
+      cladPlane(wx - 1.2, cz0, wx + 1.2, cz0, sideS ? 1 : -1, T, 0, 0.88, M.wallTileWhite, 2.4, 2.4);
       windowUnit(wx, cz0, 2.4, 1.55, 999, 'z', 'glass');
       box(2.5, 0.06, 0.22, wx, 0.98, cz0 + (sideS ? 0.16 : -0.16), M.white, { unit: 0.6 });
     }
@@ -2898,11 +2945,13 @@ window.World = (function () {
 
     slab(RX1, RZ1, RX2, RZ2, M.floorRoom, 0);
     slab(RX1, RZ1, RX2, RZ2, M.ceil, WALL_H, true);
-    wall(RX1, RZ1, RX2, RZ1);
-    wall(RX1, RZ1, RX1, RZ2);
-    wall(RX2, RZ1, RX2, RZ2);
+    wall(RX1, RZ1, RX2, RZ1); classroomTiles(RX1, RZ1, RX2, RZ1, 1, T, 0.88, false);
+    wall(RX1, RZ1, RX1, RZ2); classroomTiles(RX1, RZ1, RX1, RZ2, -1, T);
+    wall(RX2, RZ1, RX2, RZ2); classroomTiles(RX2, RZ1, RX2, RZ2, 1, T);
     for (const wx of [-7.2, -4.5]) {
       box(2.4, 0.95, T, wx, 0.475, CZ1, M.wall, { unit: 2.0 });
+      corridorDado(wx - 1.2, CZ1, wx + 1.2, CZ1, 1, T);
+      cladPlane(wx - 1.2, CZ1, wx + 1.2, CZ1, -1, T, 0, 0.88, M.wallTileWhite, 2.4, 2.4);
       windowUnit(wx, CZ1, 2.4, 1.55, 999, 'z', 'glass');
       box(2.5, 0.06, 0.22, wx, 0.98, CZ1 - 0.16, M.white, { unit: 0.6 });
     }
