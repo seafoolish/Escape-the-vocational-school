@@ -2855,7 +2855,7 @@
     const k = (locked ? 1 : 1.35) * settings.sens;
     player.yaw -= e.movementX * SENS * k;
     player.pitch -= e.movementY * SENS * k;
-    player.pitch = Math.max(-1.3, Math.min(1.3, player.pitch));
+    player.pitch = Math.max(-1.05, Math.min(1.3, player.pitch));
   });
 
   // 点进画面即锁定鼠标（FPS 标准体验）：光标消失、可无限甩动不出屏，ESC 解锁并暂停
@@ -2880,7 +2880,7 @@
     const dx = e.clientX - lx, dy = e.clientY - ly;
     lx = e.clientX; ly = e.clientY;
     player.yaw -= dx * 0.0062;
-    player.pitch = Math.max(-1.3, Math.min(1.3, player.pitch - dy * 0.0062));
+    player.pitch = Math.max(-1.05, Math.min(1.3, player.pitch - dy * 0.0062));
   });
   const endLook = e => { if (e.pointerId === lookId) lookId = null; };
   canvas.addEventListener('pointerup', endLook);
@@ -4397,7 +4397,7 @@
         world.setFloor(3); player.g = 6.8;
         player.pos.set(12.5, 0, 0.3); player.yaw = Math.PI / 2; player.pitch = 0;
       } else if (e.code === 'F5') {
-        player.pitch = -1.2;
+        player.pitch = -1.05;
       } else if (e.code === 'F8') {
         lookMirror();
       } else if (e.code === 'F9') {
@@ -4423,13 +4423,11 @@
           ' ' + (VRM._dbg ? VRM._dbg() : 'nodbg'), 10000);
       }
     });
-    if (location.search.indexOf('dbg=1') >= 0) {      setInterval(function () {
+    if (location.search.indexOf('dbg=1') >= 0) {
+      setInterval(function () {
         if (mode !== 'playing') return;
-        const rc = new THREE.Raycaster();
-        rc.setFromCamera(new THREE.Vector2(0, -0.35), camera);
-        const hits = rc.intersectObjects(scene.children, true).slice(0, 2).map(function (h) { return h.object.name || h.object.type; });
-        document.title = 'POS ' + player.pos.x.toFixed(1) + ',' + player.pos.z.toFixed(1) + ' fl=' + world.current +
-          ' hit=' + hits.join(';') + ' | ' + (VRM._dbg ? VRM._dbg() : 'nodbg') + ' | ' + VRM._dbgBoss();
+        document.title = 'POS ' + player.pos.x.toFixed(1) + ',' + player.pos.z.toFixed(1) + ' p=' + player.pitch.toFixed(2) + ' fl=' + world.current +
+          ' | ' + (VRM._dbg ? VRM._dbg() : 'nodbg');
       }, 1500);
     }
   }

@@ -111,36 +111,80 @@ window.VRM = (function () {
     }, undefined, done);
   }
 
-  /* 第一人称身体：留在场景里 upright，每帧由 tick 跟随玩家（挂相机下会随俯仰一起翻转）。
-     藏头 = 世界空间裁剪面切掉颈部以上（比缩头骨干净，不拽衣领），照镜子时恢复 */
-  let pClipPlane = null;
+  /* 第一人称身体：隐藏上衣/蝴蝶结/头发/Face，只留外裙摆、腿鞋与髋部以下皮肤；
+     皮肤 y>1.08 的颈胸三角形裁掉并双面渲染（不留脖子断口环与裸胸），裙子去内衬与内腰环。
+     照镜子时 showHead 完整恢复材质、索引、可见性与头骨缩放。 */
+  const pVisRestore = [];
   const pMatRestore = [];
+  const pIndexRestore = [];
+  const fpCfg = { leadStand: -0.05, leadDown: -0.17, legFwd: 0.46, legSpread: 0.16 };
+
   function hideHead() {
     if (!pRoot) return;
-    // Face/Hair 网格直接透明（头发发根权重在颈骨上，裁剪面切不掉）
     pRoot.traverse(function (o) {
-      if (!o.isSkinnedMesh || !/face|hair/i.test(o.name)) return;
+      if (!o.isSkinnedMesh) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
-      const clones = mats.map(function (m) { const c = m.clone(); c.transparent = true; c.opacity = 0; c.depthWrite = false; return c; });
+      const mn = mats.map(function (m) { return (m && m.name) || ''; }).join(' ');
+      const isSkirt = /Bottoms/i.test(mn), isShoe = /Shoes/i.test(mn), isSkin = /Body_00_SKIN/i.test(mn);
+      if (/face|hair/i.test(o.name) || /_HAIR|HairBack|_FACE|_EYE/i.test(mn) || (!isSkin && !isSkirt && !isShoe)) {
+        pVisRestore.push({ mesh: o, vis: o.visible, cast: o.castShadow });
+        o.visible = false;
+        return;
+      }
+      pVisRestore.push({ mesh: o, vis: o.visible, cast: o.castShadow, keepOnlyCast: true });
+      o.castShadow = false;
+      const clones = mats.map(function (m) {
+        const c = m.clone();
+        c.side = isSkin ? THREE.DoubleSide : THREE.FrontSide;
+        if (isSkin && c.color) c.color.multiplyScalar(0.85);
+        c.needsUpdate = true;
+        return c;
+      });
       pMatRestore.push({ mesh: o, orig: o.material });
       o.material = Array.isArray(o.material) ? clones : clones[0];
+      const geo = o.geometry, idx = geo.index;
+      if (isSkirt) {
+        const pos = geo.attributes.position, nor = geo.attributes.normal;
+        if (idx && nor) {
+          const keep = [];
+          for (let i = 0; i < idx.count; i += 3) {
+            const ia = idx.getX(i), ib = idx.getX(i + 1), ic = idx.getX(i + 2);
+            const cx = (pos.getX(ia) + pos.getX(ib) + pos.getX(ic)) / 3;
+            const cz = (pos.getZ(ia) + pos.getZ(ib) + pos.getZ(ic)) / 3;
+            const nx = (nor.getX(ia) + nor.getX(ib) + nor.getX(ic)) / 3;
+            const nz = (nor.getZ(ia) + nor.getZ(ib) + nor.getZ(ic)) / 3;
+            const vrd = cx * nx + cz * nz;
+            const ax = pos.getX(ib) - pos.getX(ia), ay = pos.getY(ib) - pos.getY(ia), az = pos.getZ(ib) - pos.getZ(ia);
+            const bx = pos.getX(ic) - pos.getX(ia), by = pos.getY(ic) - pos.getY(ia), bz = pos.getZ(ic) - pos.getZ(ia);
+            const fx = ay * bz - az * by, fy = az * bx - ax * bz, fz = ax * by - ay * bx;
+            const fl = Math.sqrt(fx * fx + fy * fy + fz * fz) || 1;
+            if (vrd >= 0.001 && (fy / fl) < 0.7) keep.push(ia, ib, ic);
+          }
+          pIndexRestore.push({ geo: geo, idx: idx });
+          geo.setIndex(keep);
+        }
+      } else if (isSkin && idx) {
+        const pos = geo.attributes.position, keep = [];
+        for (let i = 0; i < idx.count; i += 3) {
+          const ia = idx.getX(i), ib = idx.getX(i + 1), ic = idx.getX(i + 2);
+          if (pos.getY(ia) <= 1.08 && pos.getY(ib) <= 1.08 && pos.getY(ic) <= 1.08) keep.push(ia, ib, ic);
+        }
+        pIndexRestore.push({ geo: geo, idx: idx });
+        geo.setIndex(keep);
+      }
     });
-    // 其余蒙皮网格用世界裁剪面切掉颈部以上（切口藏在衣领处，从上看是衬衫面）
-    if (!pClipPlane) {
-      pClipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1.30);
-      pRoot.traverse(function (o) {
-        if (!o.isSkinnedMesh || /face|hair/i.test(o.name)) return;
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        const clones = mats.map(function (m) { const c = m.clone(); c.clippingPlanes = [pClipPlane]; return c; });
-        pMatRestore.push({ mesh: o, orig: o.material });
-        o.material = Array.isArray(o.material) ? clones : clones[0];
-      });
-    }
+    if (pB.J_Bip_C_Head) pB.J_Bip_C_Head.scale.setScalar(0.001);
   }
   function showHead() {
+    pIndexRestore.forEach(function (r) { r.geo.setIndex(r.idx); });
+    pIndexRestore.length = 0;
     pMatRestore.forEach(function (r) { r.mesh.material = r.orig; });
     pMatRestore.length = 0;
-    pClipPlane = null;
+    pVisRestore.forEach(function (r) {
+      if (!r.keepOnlyCast) r.mesh.visible = r.vis;
+      if (r.cast !== undefined) r.mesh.castShadow = r.cast;
+    });
+    pVisRestore.length = 0;
     if (pB.J_Bip_C_Head) pB.J_Bip_C_Head.scale.setScalar(1);
   }
   function attachPlayer() {
@@ -148,7 +192,7 @@ window.VRM = (function () {
     scene.add(pRoot);
     fpMode = true;
     pRoot.visible = true;
-    if (pMatRestore.length) showHead();
+    if (pVisRestore.length || pMatRestore.length || pIndexRestore.length) showHead();
     hideHead();
     setExpr(pMorph, {});
   }
@@ -241,160 +285,91 @@ window.VRM = (function () {
     if (pRoot && pRoot.visible && mirrorT < 0) {
       const ck = s.crouch || 0;
       const groundY = (s.playerY || 0);
-      const camEyeY = camera ? camera.position.y : (groundY + 1.62);
-      if (fpMode && s.playerPos) {
-        const camYaw = s.yaw || 0;
-        const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);   // 相机水平前方
-        const wantRy = Math.atan2(fx, fz) - pFwdAngle;
-        pRoot.rotation.set(0, wantRy, 0);
-        pRoot.position.set(camera.position.x, camEyeY - pEyeLocal.y, camera.position.z);
-      }
-      // 每帧先恢复 rest 四元数，避免累积误差；再在世界空间按目标方向对齐每段骨骼（不依赖各骨骼局部欧拉轴约定）
       for (const k in pB) { if (pRest[k]) pB[k].quaternion.copy(pRest[k]); }
-      pRoot.updateMatrixWorld(true);
 
-      const rootQ = pRoot.getWorldQuaternion(new THREE.Quaternion());
-      const xAxisW = new THREE.Vector3(1, 0, 0).applyQuaternion(rootQ).normalize();
-
-      // 求 L 侧在 root 局部 x 的正负号（兼容不同导出轴向）
-      let sideL = 1;
-      if (pB.J_Bip_L_UpperArm) {
-        const lw = pB.J_Bip_L_UpperArm.getWorldPosition(new THREE.Vector3());
-        const ll = pRoot.worldToLocal(lw.clone());
-        sideL = ll.x >= 0 ? 1 : -1;
-      }
-
-      const aimWorldDir = function (b, childB, wx, wy, wz) {
-        if (!b) return;
-        if (b.parent) b.parent.updateMatrixWorld(true);
-        b.updateMatrixWorld(true);
-        const p0 = b.getWorldPosition(new THREE.Vector3());
-        const p1 = childB ? childB.getWorldPosition(new THREE.Vector3()) : b.localToWorld(new THREE.Vector3(0, -0.2, 0));
-        const curDir = p1.sub(p0).normalize();
-        const wantDir = new THREE.Vector3(wx, wy, wz).normalize();
-        const dq = new THREE.Quaternion().setFromUnitVectors(curDir, wantDir);
-        const bq = b.getWorldQuaternion(new THREE.Quaternion());
-        const pq = b.parent.getWorldQuaternion(new THREE.Quaternion());
-        b.quaternion.copy(pq.invert().multiply(dq).multiply(bq));
-        b.updateMatrixWorld(true);
-      };
-      const aimSeg = function (b, childB, tx, ty, tz, swing) {
-        if (!b) return;
-        const wantLocal = new THREE.Vector3(tx, ty, tz);
-        if (swing) wantLocal.applyAxisAngle(new THREE.Vector3(1, 0, 0), swing);
-        const wantDir = wantLocal.normalize().applyQuaternion(rootQ);
-        aimWorldDir(b, childB, wantDir.x, wantDir.y, wantDir.z);
-      };
-      const rotBoneX = function (b, angle) {
-        if (!b || !angle) return;
-        b.parent.updateMatrixWorld(true);
-        b.updateMatrixWorld(true);
-        const dq = new THREE.Quaternion().setFromAxisAngle(xAxisW, angle);
-        const bq = b.getWorldQuaternion(new THREE.Quaternion());
-        const pq = b.parent.getWorldQuaternion(new THREE.Quaternion());
-        b.quaternion.copy(pq.invert().multiply(dq).multiply(bq));
-        b.updateMatrixWorld(true);
-      };
-
-      const mv = s.moving && !s.sitting ? 1 : 0;
-      walkPhase += dt * (mv ? (s.run ? 8.4 : 5.6) : 0);
-      breath += dt;
-      const sw = mv ? (s.run ? 0.45 : 0.30) : 0;
-      const legSwing = Math.sin(walkPhase) * sw;
-      const armSwing = -legSwing * 0.8;
-
-      // 脊柱：呼吸微动 + 跑步前倾；蹲伏只微微前倾（髋部高度已由相机眼高统一下沉）
-      rotBoneX(pB.J_Bip_C_Spine, (mv ? 0.04 : Math.sin(breath * 1.9) * 0.01) + (s.run ? 0.10 : 0) + ck * 0.08);
-      rotBoneX(pB.J_Bip_C_Chest, ck * 0.05);
-
-      if (fpMode && s.playerPos) {
+      if (fpMode && s.playerPos && camera) {
         const camYaw = s.yaw || 0;
         const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
-        // 把左右眼球骨中点放到相机眼睛略后方（身体整体后移，低头只见裙摆鞋尖）：
-        // 头被颈根裁剪，眼点对镜头只做朝向参照，不需要贴住相机
-        const eL = pB.J_Adj_L_FaceEye, eR = pB.J_Adj_R_FaceEye;
-        const eyeLead = 0.02;
-        pRoot.updateMatrixWorld(true);
-        if (eL && eR) {
-          const a = eL.getWorldPosition(new THREE.Vector3()), b = eR.getWorldPosition(new THREE.Vector3());
-          const mx = (a.x + b.x) * 0.5, my = (a.y + b.y) * 0.5, mz = (a.z + b.z) * 0.5;
-          pRoot.position.x += (camera.position.x + fx * eyeLead) - mx;
-          pRoot.position.y += camEyeY - my;
-          pRoot.position.z += (camera.position.z + fz * eyeLead) - mz;
-        } else {
-          pRoot.position.x += (camera.position.x + fx * eyeLead) - (pRoot.position.x + pEyeLocal.x);
-          pRoot.position.y = camEyeY - pEyeLocal.y;
-          pRoot.position.z += (camera.position.z + fz * eyeLead) - (pRoot.position.z + pEyeLocal.z);
-        }
-        pRoot.updateMatrixWorld(true);
-        const rootRy = pRoot.rotation.y;
+        const wantRy = Math.atan2(fx, fz) - pFwdAngle;
+        pRoot.rotation.set(0, wantRy, 0);
 
-        // 双腿两段解析 IK：髋部随眼高就位后，反解膝盖/脚踝使双脚仍落在地面上
+        const pitch = camera.rotation.x;
+        const tDown = Math.max(0, Math.min(1, (-pitch - 0.25) / (1.05 - 0.25)));
+        const leadNow = fpCfg.leadStand * (1 - tDown) + fpCfg.leadDown * tDown;
+
+        const mv = s.moving && !s.sitting ? 1 : 0;
+        walkPhase += dt * (mv ? (s.run ? 8.4 : 5.6) : 0);
+        breath += dt;
+        const sw = mv ? (s.run ? 0.32 : 0.2) : 0;
+        const legSwing = Math.sin(walkPhase) * sw;
+
+        const rotWorld = function (b, axis, ang) {
+          if (!b || !ang) return;
+          b.parent.updateMatrixWorld(true); b.updateMatrixWorld(true);
+          const dq = new THREE.Quaternion().setFromAxisAngle(axis, ang);
+          const bq = b.getWorldQuaternion(new THREE.Quaternion()), pq = b.parent.getWorldQuaternion(new THREE.Quaternion());
+          b.quaternion.copy(pq.invert().multiply(dq).multiply(bq));
+          b.updateMatrixWorld(true);
+        };
+        const aimRigid = function (b, childB, dirWorld) {
+          if (!b || !childB) return;
+          b.parent.updateMatrixWorld(true); b.updateMatrixWorld(true);
+          const p0 = b.getWorldPosition(new THREE.Vector3()), p1 = childB.getWorldPosition(new THREE.Vector3());
+          const cur = p1.sub(p0).normalize(), want = dirWorld.clone().normalize();
+          const dq = new THREE.Quaternion().setFromUnitVectors(cur, want);
+          const bq = b.getWorldQuaternion(new THREE.Quaternion()), pq = b.parent.getWorldQuaternion(new THREE.Quaternion());
+          b.quaternion.copy(pq.invert().multiply(dq).multiply(bq));
+          b.updateMatrixWorld(true);
+        };
+
+        pRoot.position.set(camera.position.x + fx * leadNow, groundY + pFoot - ck * 0.2, camera.position.z + fz * leadNow);
+        pRoot.updateMatrixWorld(true);
+
+        const fwdW = new THREE.Vector3(fx, 0, fz).normalize();
+        const rightW = new THREE.Vector3().crossVectors(fwdW, new THREE.Vector3(0, 1, 0)).normalize();
+        const upW = new THREE.Vector3(0, 1, 0);
+        const hipC = pB.J_Bip_C_Hips ? pB.J_Bip_C_Hips.getWorldPosition(new THREE.Vector3()) : pRoot.position.clone();
+
         for (const side of ['L', 'R']) {
-          const u = pB['J_Bip_' + side + '_UpperLeg'], m = pB['J_Bip_' + side + '_LowerLeg'], f = pB['J_Bip_' + side + '_Foot'];
-          if (!u || !m || !f) continue;
-          const L1 = pLegL1[side], L2 = pLegL2[side];
-          const restF = pFootRest[side];
-          const offX = restF.x * Math.cos(rootRy) + restF.z * Math.sin(rootRy);
-          const offZ = -restF.x * Math.sin(rootRy) + restF.z * Math.cos(rootRy);
-          const lsw = side === 'L' ? legSwing : -legSwing;
-          const fwdShift = (s.sitting ? 0.24 : (-0.03 - ck * 0.06)) + lsw * 0.24;
-          const tx = pRoot.position.x + offX + fx * fwdShift;
-          const ty = groundY + pAnkleH;
-          const tz = pRoot.position.z + offZ + fz * fwdShift;
+          const u = pB['J_Bip_' + side + '_UpperLeg'], ft = pB['J_Bip_' + side + '_Foot'];
+          if (u && ft) {
+            const H = u.getWorldPosition(new THREE.Vector3()), F0 = ft.getWorldPosition(new THREE.Vector3());
+            const vOff = F0.clone().sub(H);
+            const vTF = vOff.clone().applyAxisAngle(rightW, 1);
+            const sF = (vTF.dot(fwdW) > vOff.dot(fwdW)) ? 1 : -1;
+            const outSign = ((H.clone().sub(hipC)).dot(rightW) >= 0) ? 1 : -1;
+            const vTS = vOff.clone().applyAxisAngle(fwdW, 1);
+            const sS = ((vTS.dot(rightW) - vOff.dot(rightW)) * outSign > 0) ? 1 : -1;
+            const lsw = side === 'L' ? legSwing : -legSwing;
+            rotWorld(u, rightW, sF * (fpCfg.legFwd + lsw));
+            rotWorld(u, fwdW, sS * fpCfg.legSpread);
+          }
+        }
 
+        pRoot.updateMatrixWorld(true);
+        const armSwing = -legSwing * 0.7;
+        for (const side of ['L', 'R']) {
+          const ua = pB['J_Bip_' + side + '_UpperArm'], la = pB['J_Bip_' + side + '_LowerArm'], hd = pB['J_Bip_' + side + '_Hand'];
+          if (!ua || !la) continue;
+          const sp = ua.getWorldPosition(new THREE.Vector3());
+          const latSign = ((sp.clone().sub(hipC)).dot(rightW) >= 0) ? 1 : -1;
+          const asw = side === 'L' ? armSwing : -armSwing;
+          const wantUp = upW.clone().multiplyScalar(-1).addScaledVector(rightW, latSign * 0.12).addScaledVector(fwdW, 0.06 + asw).normalize();
+          aimRigid(ua, la, wantUp);
+          if (la && hd) aimRigid(la, hd, upW.clone().multiplyScalar(-1).addScaledVector(rightW, latSign * 0.06).addScaledVector(fwdW, 0.24 + asw * 0.6).normalize());
+        }
+
+        pRoot.updateMatrixWorld(true);
+        const fl = pB.J_Bip_L_Foot, fr = pB.J_Bip_R_Foot;
+        if (fl && fr) {
+          const yA = fl.getWorldPosition(new THREE.Vector3()).y + fr.getWorldPosition(new THREE.Vector3()).y;
+          pRoot.position.y += (groundY + pAnkleH - yA * 0.5);
           pRoot.updateMatrixWorld(true);
-          const H = u.getWorldPosition(new THREE.Vector3());
-          const dVec = new THREE.Vector3(tx - H.x, ty - H.y, tz - H.z);
-          let d = dVec.length();
-          const maxD = (L1 + L2) * 0.995;
-          if (d < 0.05) { dVec.set(0, -1, 0); d = 0.05; }
-          const dirD = dVec.clone().normalize();
-          const dc = Math.max(0.08, Math.min(maxD, d));
-          const cosA = Math.max(-1, Math.min(1, (L1 * L1 + dc * dc - L2 * L2) / (2 * L1 * dc)));
-          const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
-          const pole = new THREE.Vector3(fx, 0.12, fz);
-          const perp = pole.sub(dirD.clone().multiplyScalar(pole.dot(dirD))).normalize();
-          const K = H.clone().addScaledVector(dirD, L1 * cosA).addScaledVector(perp, L1 * sinA);
-          aimWorldDir(u, m, K.x - H.x, K.y - H.y, K.z - H.z);
-          const kneeNow = m.getWorldPosition(new THREE.Vector3());
-          aimWorldDir(m, f, tx - kneeNow.x, ty - kneeNow.y, tz - kneeNow.z);
-          aimWorldDir(f, pB['J_Bip_' + side + '_ToeBase'], fx, -0.1, fz);
-        }
-      } else if (s.sitting) {
-        for (const side of ['L', 'R']) {
-          const sg = side === 'L' ? sideL : -sideL;
-          aimSeg(pB['J_Bip_' + side + '_UpperLeg'], pB['J_Bip_' + side + '_LowerLeg'], sg * 0.05, -0.08, 0.99, 0);
-          aimSeg(pB['J_Bip_' + side + '_LowerLeg'], pB['J_Bip_' + side + '_Foot'], sg * 0.03, -0.98, 0.10, 0);
         }
       } else {
-        for (const side of ['L', 'R']) {
-          const lsw = side === 'L' ? legSwing : -legSwing;
-          aimSeg(pB['J_Bip_' + side + '_UpperLeg'], pB['J_Bip_' + side + '_LowerLeg'], 0, -0.99, 0.05, lsw);
-          aimSeg(pB['J_Bip_' + side + '_LowerLeg'], pB['J_Bip_' + side + '_Foot'], 0, -0.99, -0.02, -lsw * 0.5);
-        }
+        pRoot.position.set(pRoot.position.x, groundY + pFoot, pRoot.position.z);
+        pRoot.updateMatrixWorld(true);
       }
-
-      // 手臂：始终垂在体侧略向外 6~8°、略向前，前后自然摆动；不往镜头前方甩
-      for (const side of ['L', 'R']) {
-        const sg = side === 'L' ? sideL : -sideL;
-        const asw = side === 'L' ? armSwing : -armSwing;
-        aimSeg(pB['J_Bip_' + side + '_UpperArm'], pB['J_Bip_' + side + '_LowerArm'], sg * 0.11, -0.99, 0.04, asw);
-        aimSeg(pB['J_Bip_' + side + '_LowerArm'], pB['J_Bip_' + side + '_Hand'], sg * 0.08, -0.95, 0.28, asw * 0.5);
-      }
-
-      // 裁剪口压到腰际：低头到最低也只能看到裙子和鞋，胸/领带/衣领全部裁掉
-      if (pClipPlane && fpMode) {
-        const neckB = pB.J_Bip_C_Neck || pB.J_Bip_C_Chest;
-        const hipB = pB.J_Bip_C_Hips;
-        const ny = neckB ? neckB.getWorldPosition(new THREE.Vector3()).y : (camEyeY - 0.13);
-        const hy = hipB ? hipB.getWorldPosition(new THREE.Vector3()).y : (camEyeY - 0.62);
-        pClipPlane.constant = Math.min(ny - 0.005, camEyeY - 0.11, hy + 0.15);
-      }
-      // 裙摆轻微摆动
-      const skirt = Math.sin(walkPhase * 0.9) * (mv ? 0.05 : 0.008) + Math.sin(breath * 1.3) * 0.006;
-      ['J_Sec_L_CoatSkirtFront_01', 'J_Sec_R_CoatSkirtFront_01'].forEach(n => { if (pB[n]) pB[n].rotation.x = skirt * 0.6; });
-      ['J_Sec_L_CoatSkirtBack_01', 'J_Sec_R_CoatSkirtBack_01'].forEach(n => { if (pB[n]) pB[n].rotation.x = -skirt * 0.6; });
     }
     if (mirrorT >= 0) mirrorTick(dt);
     bossTick(dt, s.playerPos);
@@ -410,6 +385,17 @@ window.VRM = (function () {
     vanishBoss: vanishBoss,
     isReady: function () { return ready; },
     getEyeHeight: function () { return pFoot + pEyeLocal.y; },
+
+
+
+
+
+
+
+
+
+
+
     bossVisible: function () { return bossMode !== 'hidden'; },
     bossPos: function () { return bRoot ? bRoot.position : null; },
     _dbg: function () {
@@ -445,7 +431,7 @@ window.VRM = (function () {
         eyeHeightSetting: +(pFoot + pEyeLocal.y).toFixed(3),
         chest: wp(pB.J_Bip_C_UpperChest || pB.J_Bip_C_Chest), neck: wp(pB.J_Bip_C_Neck),
         head: wp(pB.J_Bip_C_Head), hips: wp(pB.J_Bip_C_Hips),
-        footL: wp(pB.J_Bip_L_Foot), clipY: pClipPlane ? +pClipPlane.constant.toFixed(3) : null
+        footL: wp(pB.J_Bip_L_Foot), clipY: null
       };
     },
     _dbgBoss: function () {
