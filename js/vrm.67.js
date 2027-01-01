@@ -310,9 +310,10 @@ window.VRM = (function () {
       if (fpMode && s.playerPos) {
         const camYaw = s.yaw || 0;
         const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
-        // 把左右眼球骨中点精确放到相机眼睛处（略前移 1cm）：视角长在眼睛上，脖子在相机后方且被颈根裁剪
+        // 把左右眼球骨中点放到相机眼睛略后方（身体整体后移，低头只见裙摆鞋尖）：
+        // 头被颈根裁剪，眼点对镜头只做朝向参照，不需要贴住相机
         const eL = pB.J_Adj_L_FaceEye, eR = pB.J_Adj_R_FaceEye;
-        const eyeLead = 0.01;
+        const eyeLead = 0.02;
         pRoot.updateMatrixWorld(true);
         if (eL && eR) {
           const a = eL.getWorldPosition(new THREE.Vector3()), b = eR.getWorldPosition(new THREE.Vector3());
@@ -382,11 +383,13 @@ window.VRM = (function () {
         aimSeg(pB['J_Bip_' + side + '_LowerArm'], pB['J_Bip_' + side + '_Hand'], sg * 0.08, -0.95, 0.28, asw * 0.5);
       }
 
-      // 在颈根处裁剪（保留完整衣领和蝴蝶结，脖子在相机后方）
+      // 裁剪口压到腰际：低头到最低也只能看到裙子和鞋，胸/领带/衣领全部裁掉
       if (pClipPlane && fpMode) {
         const neckB = pB.J_Bip_C_Neck || pB.J_Bip_C_Chest;
+        const hipB = pB.J_Bip_C_Hips;
         const ny = neckB ? neckB.getWorldPosition(new THREE.Vector3()).y : (camEyeY - 0.13);
-        pClipPlane.constant = Math.min(ny - 0.005, camEyeY - 0.11);
+        const hy = hipB ? hipB.getWorldPosition(new THREE.Vector3()).y : (camEyeY - 0.62);
+        pClipPlane.constant = Math.min(ny - 0.005, camEyeY - 0.11, hy + 0.15);
       }
       // 裙摆轻微摆动
       const skirt = Math.sin(walkPhase * 0.9) * (mv ? 0.05 : 0.008) + Math.sin(breath * 1.3) * 0.006;
