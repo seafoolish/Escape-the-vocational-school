@@ -125,10 +125,27 @@ window.Sfx = (function () {
 
   const API = {
     init, startAmbient, startMusic, setTension, setSfx, setBgm, getSfx, getBgm,
-    step(run, quiet) {
-      const q = quiet ? 0.35 : 1;
-      noiseBurst(0.075, 260 + Math.random() * 140, 0.9, (run ? 0.13 : 0.085) * q, 'lowpass');
-      tone(70 + Math.random() * 22, 0.09, 'sine', 0.05 * q);
+    step(run, quiet, surface) {
+      const q = quiet ? 0.28 : 1;
+      if (run) {
+        noiseBurst(0.085, 230 + Math.random() * 110, 0.9, 0.17 * q, 'lowpass');
+        tone(62 + Math.random() * 14, 0.11, 'sine', 0.075 * q);
+      } else {
+        noiseBurst(0.075, (quiet ? 190 : 280) + Math.random() * 100, 0.9, 0.095 * q, 'lowpass');
+        tone(72 + Math.random() * 16, 0.09, 'sine', 0.05 * q);
+      }
+      if (surface === 'concrete') {
+        noiseBurst(0.05, 1400 + Math.random() * 400, 1.2, 0.018 * q, 'bandpass');
+      }
+    },
+    land(strength) {
+      const p = Math.min(0.22, 0.08 + (strength || 4) * 0.03);
+      tone(58, 0.16, 'sine', p, 32);
+      noiseBurst(0.13, 300, 0.8, p * 0.85, 'lowpass');
+    },
+    jump() {
+      noiseBurst(0.07, 200, 0.9, 0.055, 'lowpass');
+      tone(80, 0.07, 'sine', 0.03);
     },
     door() {
       // 门轴吱呀
@@ -154,6 +171,16 @@ window.Sfx = (function () {
     pickup() {
       tone(720, 0.14, 'sine', 0.10, 1080);
       tone(1080, 0.22, 'sine', 0.05, 1440, 0.07);
+    },
+    drinkMonster() {
+      if (!ready) return;
+      tone(1650, 0.06, 'square', 0.025, 900, 0);
+      noiseBurst(0.28, 4200, 1.4, 0.07, 'bandpass', 0, 2600);
+      [0.34, 0.54, 0.74].forEach(d => {
+        tone(180, 0.10, 'sine', 0.05, 110, d);
+        noiseBurst(0.08, 320, 1, 0.04, 'lowpass', d);
+      });
+      noiseBurst(0.30, 900, 0.8, 0.022, 'bandpass', 1.0, 500);
     },
     ui() { tone(520, 0.06, 'square', 0.05); },
     notify() {

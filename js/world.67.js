@@ -189,12 +189,18 @@ window.World = (function () {
     m.rotation.y = Math.atan2(-dz, dx);
     m.castShadow = true; m.receiveShadow = true;
     add(m);
-    const pad = t / 2 + 0.02;
+    const pad = opt.colPad === undefined ? t / 2 + 0.02 : opt.colPad;
     CUR.colliders.push({
       minX: Math.min(x1, x2) - pad, maxX: Math.max(x1, x2) + pad,
-      minZ: Math.min(z1, z2) - pad, maxZ: Math.max(z1, z2) + pad
+      minZ: Math.min(z1, z2) - pad, maxZ: Math.max(z1, z2) + pad,
+      wall: true
     });
     return m;
+  }
+
+  function isWcDoorOpen(o) {
+    return (Math.abs(o.x1 - 3.0) < 1e-4 && Math.abs(o.x2 - 4.0) < 1e-4) ||
+      (Math.abs(o.x1 - 6.6) < 1e-4 && Math.abs(o.x2 - 7.6) < 1e-4);
   }
 
   /* 墙面独立饰面（不烘进墙体贴图，门楣/半墙不会串墙裙色）：sideSign 选择墙法线哪一侧朝向房间 */
@@ -554,7 +560,7 @@ window.World = (function () {
     // 玩家刚关上的门，短时间内不被走动的 NPC 自动顶开
     if (byNPC && d.open === false && d._npcBlockUntil && now < d._npcBlockUntil) return;
     d.open = !d.open;
-    d.col.off = d.open;
+    if (d.col) d.col.off = true;
     if (!d.open && !byNPC) d._npcBlockUntil = now + 6000;
     G.sfx('door');
     d.anim = { from: d.leaf.rotation.y, to: d.baseRy + (d.open ? d.swing : 0), t: 0, dur: 0.5 };
@@ -1225,14 +1231,19 @@ window.World = (function () {
     if (opt.southGap) gaps.push({ x1: opt.southGap.x1, x2: opt.southGap.x2, h: opt.southGap.h || 1.0, gate: true });
     (opt.southOpenings || []).forEach(function (o) { gaps.push({ x1: o.x1, x2: o.x2, h: 0.75, door: true }); });
     gaps.sort((a, b) => a.x1 - b.x1);
-    let c2 = X1;
+    let c2 = X1, prevWcS = false;
     for (const gp of gaps) {
-      if (gp.x1 > c2) { wall(c2, CZ2, gp.x1, CZ2); corridorDado(c2, CZ2, gp.x1, CZ2, -1, T); }
+      const wcHere = isWcDoorOpen(gp);
+      if (gp.x1 > c2) {
+        wall(c2, CZ2, gp.x1, CZ2, (wcHere || prevWcS) ? { colPad: 0.05 } : undefined);
+        corridorDado(c2, CZ2, gp.x1, CZ2, -1, T);
+      }
       if (gp.door) box(gp.x2 - gp.x1, 1.3, T, (gp.x1 + gp.x2) / 2, 2.75, CZ2, M.wall, { unit: 3 });
       else box(gp.x2 - gp.x1, gp.h, T, (gp.x1 + gp.x2) / 2, WALL_H - gp.h / 2, CZ2, M.wall, { unit: 3 });
       c2 = gp.x2;
+      prevWcS = wcHere;
     }
-    if (c2 < X2) { wall(c2, CZ2, X2, CZ2); corridorDado(c2, CZ2, X2, CZ2, -1, T); }
+    if (c2 < X2) { wall(c2, CZ2, X2, CZ2, prevWcS ? { colPad: 0.05 } : undefined); corridorDado(c2, CZ2, X2, CZ2, -1, T); }
 
     // 南墙窗（对着走廊外）
     for (let wx = X1 + 1.8; wx < X2 - 1.8; wx += 3.6) {
@@ -1414,13 +1425,18 @@ window.World = (function () {
     slab(BX1, CZ1, BX2, CZ2, M.floorBeige, 0);
     slab(BX1, CZ1, BX2, CZ2, M.ceil, WALL_H, true);
 
-    let c = BX1;
+    let c = BX1, prevWcN = false;
     for (const op of openN) {
-      if (op.x1 > c) { wall(c, CZ1, op.x1, CZ1); corridorDado(c, CZ1, op.x1, CZ1, 1, T); }
+      const wcHere = isWcDoorOpen(op);
+      if (op.x1 > c) {
+        wall(c, CZ1, op.x1, CZ1, (wcHere || prevWcN) ? { colPad: 0.05 } : undefined);
+        corridorDado(c, CZ1, op.x1, CZ1, 1, T);
+      }
       box(op.x2 - op.x1, 1.3, T, (op.x1 + op.x2) / 2, 2.75, CZ1, M.wall, { unit: 3 });
       c = op.x2;
+      prevWcN = wcHere;
     }
-    if (c < BX2) { wall(c, CZ1, BX2, CZ1); corridorDado(c, CZ1, BX2, CZ1, 1, T); }
+    if (c < BX2) { wall(c, CZ1, BX2, CZ1, prevWcN ? { colPad: 0.05 } : undefined); corridorDado(c, CZ1, BX2, CZ1, 1, T); }
 
     // 南墙：房间门洞 + 两处楼梯口，一起按顺序砌，缝一个不留
     const sAll = openS.concat([
@@ -1428,13 +1444,19 @@ window.World = (function () {
       { x1: SX1, x2: SX2, stair: true }
     ]).sort((a, b) => a.x1 - b.x1);
     c = BX1;
+    let prevWcS = false;
     for (const op of sAll) {
-      if (op.x1 > c) { wall(c, CZ2, op.x1, CZ2); corridorDado(c, CZ2, op.x1, CZ2, -1, T); }
+      const wcHere = isWcDoorOpen(op);
+      if (op.x1 > c) {
+        wall(c, CZ2, op.x1, CZ2, (wcHere || prevWcS) ? { colPad: 0.05 } : undefined);
+        corridorDado(c, CZ2, op.x1, CZ2, -1, T);
+      }
       if (op.stair) box(op.x2 - op.x1, 0.55, T, (op.x1 + op.x2) / 2, 3.125, CZ2, M.wall, { unit: 3 });
       else box(op.x2 - op.x1, 1.3, T, (op.x1 + op.x2) / 2, 2.75, CZ2, M.wall, { unit: 3 });
       c = op.x2;
+      prevWcS = wcHere;
     }
-    if (c < BX2) { wall(c, CZ2, BX2, CZ2); corridorDado(c, CZ2, BX2, CZ2, -1, T); }
+    if (c < BX2) { wall(c, CZ2, BX2, CZ2, prevWcS ? { colPad: 0.05 } : undefined); corridorDado(c, CZ2, BX2, CZ2, -1, T); }
 
     wall(BX1, CZ1, BX1, CZ2); corridorDado(BX1, CZ1, BX1, CZ2, -1, T);
     wall(BX2, CZ1, BX2, CZ2); corridorDado(BX2, CZ1, BX2, CZ2, 1, T);
@@ -1805,7 +1827,7 @@ window.World = (function () {
     putPlate(x1 + 0.7);
   }
 
-  /* ---------------- 一间厕所（按 316 楼男厕实景 1:1：东侧蹲坑隔间 / 西侧长条不锈钢小便池 / 进门洗手台） ---------------- */
+  /* ---------------- 一间厕所（按 316 楼男厕实景 1:1：东侧蹲坑隔间 / 西侧 4 个挂墙陶瓷小便斗 / 进门洗手台） ---------------- */
   function toiletRoom(x1, x2, zDoor, zBack, label, key) {
     const dir = zBack > zDoor ? 1 : -1;
     const depth = Math.abs(zBack - zDoor);
@@ -1913,11 +1935,12 @@ window.World = (function () {
     tileWall(depth - 0.1, 2.86, x1 + 0.13, 1.44, (zDoor + zBack) / 2, Math.PI / 2, depth / 1.2, 2.3);
     tileWall(depth - 0.1, 2.86, x2 - 0.13, 1.44, (zDoor + zBack) / 2, -Math.PI / 2, depth / 1.2, 2.3);
     tileWall(x2 - x1 - 0.1, 2.86, cx0, 1.44, zBack - dir * 0.13, dir > 0 ? Math.PI : 0, 2.6, 2.3);
-    const dzA = 6.6 - x1 - 0.55, dzB = x2 - (6.6 + 0.55);
+    const dLeft = isMale ? 6.6 : 3.0, dW = 1.0;
+    const dzA = dLeft - x1, dzB = x2 - (dLeft + dW);
     const doorRy = dir > 0 ? 0 : Math.PI;
-    tileWall(dzA, 2.86, x1 + dzA / 2, 1.44, zDoor + dir * 0.13, doorRy, dzA / 1.2, 2.3);
-    tileWall(dzB, 2.86, x2 - dzB / 2, 1.44, zDoor + dir * 0.13, doorRy, dzB / 1.2, 2.3);
-    tileWall(1.1, 0.65, 6.6, 2.575, zDoor + dir * 0.13, doorRy, 1, 0.5);
+    if (dzA > 0) tileWall(dzA, 2.86, x1 + dzA / 2, 1.44, zDoor + dir * 0.13, doorRy, dzA / 1.2, 2.3);
+    if (dzB > 0) tileWall(dzB, 2.86, x2 - dzB / 2, 1.44, zDoor + dir * 0.13, doorRy, dzB / 1.2, 2.3);
+    tileWall(dW, 0.44, dLeft + dW / 2, 2.65, zDoor + dir * 0.13, doorRy, dW / 1.2, 0.44 / 1.2);
     // 暗红棕色地砖（比楼板高 1cm，避免闪面）
     slab(x1 + 0.02, Math.min(zDoor, zBack) + 0.02, x2 - 0.02, Math.max(zDoor, zBack) - 0.02, M.tileRed, 0.012);
 
@@ -2120,7 +2143,7 @@ window.World = (function () {
       plain({
         obj: panHit, range: 2.3,
         prompt: function () { return '上厕所（蹲坑）'; },
-        use: function () { G.useToilet(i, panHit, stallDoors[i]); }
+        use: function () { G.useToilet(i, panHit, stallDoors[i], key); }
       });
 
       /* 最里面一间：清洁工具间（黑方桶 + 黄边蓝桶 + 扫帚簸箕 + 拖把） */
@@ -2167,38 +2190,64 @@ window.World = (function () {
     })();
     texPlane(0.22, 0.32, logTex, x2 - 0.135, 1.48, Z(1.76), -Math.PI / 2);
 
-    /* ============ 4. 右侧（西墙）长条不锈钢小便池 ============ */
+    /* ============ 4. 右侧（西墙）4 个独立挂墙白色陶瓷小便斗 ============ */
     if (isMale) {
-      const uLen = depth - 3.35;
-      const uMid = Z(2.05 + uLen / 2);
-      box(0.44, 0.10, uLen + 0.08, x1 + 0.22, 0.05, uMid, M.tileRed, { unit: 0.5, collide: true });
-      box(0.30, 0.045, uLen, x1 + 0.24, 0.13, uMid, M.steel, { unit: 0.6 });
-      box(0.03, 0.96, uLen, x1 + 0.085, 0.55, uMid, M.steel, { unit: 0.6 });
-      const face = box(0.035, 0.88, uLen, x1 + 0.37, 0.56, uMid, M.steel, { unit: 0.6 });
-      face.rotation.z = -0.22;
-      box(0.34, 0.04, uLen, x1 + 0.24, 1.01, uMid, M.steel, { unit: 0.6 });
-      box(0.32, 0.88, 0.03, x1 + 0.18, 0.55, Z(2.05), M.steel, { uv: false });
-      box(0.32, 0.88, 0.03, x1 + 0.18, 0.55, Z(2.05 + uLen), M.steel, { uv: false });
-      // 红色手轮冲水阀
-      const nValve = uLen > 4.8 ? 3 : 2;
-      for (let v = 0; v < nValve; v++) {
-        const vz2 = Z(2.05 + uLen * (v + 1) / (nValve + 1));
-        cyl(0.028, 0.028, 0.11, new THREE.MeshStandardMaterial({ color: 0xc8cfc4, roughness: 0.5 }), x1 + 0.08, 1.075, vz2, 10);
-        cylX(0.012, 0.11, M.metalLight, x1 + 0.15, 1.075, vz2);
-        const wheel = cyl(0.036, 0.036, 0.015, redKnob, x1 + 0.215, 1.075, vz2, 14);
-        wheel.rotation.z = Math.PI / 2;
-      }
-      // 近端白色 PVC 存水弯
-      cyl(0.022, 0.022, 0.24, pvc, x1 + 0.26, 0.22, Z(2.20), 10);
-      cylX(0.022, 0.12, pvc, x1 + 0.20, 0.12, Z(2.20));
+      const urCer = M.porcelain;
+      const innerCer = new THREE.MeshStandardMaterial({ color: 0xcfdbe2, roughness: 0.25, metalness: 0.02 });
+      const holeMat = new THREE.MeshBasicMaterial({ color: 0x16191c });
+      const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd8dee2, roughness: 0.3, metalness: 0.45 });
+      const cheekShape = new THREE.Shape();
+      cheekShape.moveTo(5.14, 0.32);
+      cheekShape.lineTo(5.27, 0.32);
+      cheekShape.lineTo(5.45, 0.80);
+      cheekShape.lineTo(5.14, 0.90);
+      cheekShape.closePath();
+      const cheekGeo = new THREE.ExtrudeGeometry(cheekShape, { depth: 0.03, bevelEnabled: false });
 
-      plain({
-        obj: face, range: 2.1,
-        prompt: function () { return '看看小便池'; },
-        use: function () {
-          G.say('一整排不锈钢小便池，地面还留着没冲干净的尿渍。<br>——反正你也用不上。', 4200);
+      for (const u of [2.50, 3.35, 4.20, 5.05]) {
+        const ug = new THREE.Group();
+        add(ug);
+        const zc = Z(u);
+
+        // 白色陶瓷外壳：贴墙背板、底封板、前倾下围板、上沿卷边、左右侧翼（顶部敞口）
+        gbox(ug, 0.04, 0.60, 0.42, 5.16, 0.62, zc, urCer);
+        gbox(ug, 0.23, 0.05, 0.40, 5.255, 0.345, zc, urCer);
+        gbox(ug, 0.035, 0.416, 0.40, 5.3945, 0.5685, zc, urCer, 0, 0, -0.2304);
+        gbox(ug, 0.05, 0.04, 0.42, 5.425, 0.78, zc, urCer);
+        for (const sz of [-1, 1]) {
+          const cm = new THREE.Mesh(cheekGeo, urCer);
+          cm.position.set(0, 0, zc + sz * 0.195 - 0.015);
+          cm.castShadow = true; cm.receiveShadow = true;
+          ug.add(cm);
         }
-      });
+
+        // 内槽浅灰蓝斜面内衬 + 深色排水孔（从上往下看有凹槽层次）
+        gbox(ug, 0.3094, 0.02, 0.37, 5.206, 0.7275, zc, innerCer, 0, 0, 1.73966);
+        gbox(ug, 0.1869, 0.02, 0.37, 5.316, 0.6115, zc, innerCer, 0, 0, 0.40138);
+        gcyl(ug, 0.028, 0.028, 0.008, 5.2545, 0.5965, zc, holeMat, 16, 0, 0, 0.40138);
+
+        // 镀铬进水管（y 0.92~1.32）+ 冲水阀体/按钮 + 底部排水弯管
+        gcyl(ug, 0.013, 0.013, 0.40, 5.172, 1.12, zc, chromeMat, 12);
+        gcyl(ug, 0.021, 0.021, 0.025, 5.172, 1.315, zc, chromeMat, 12);
+        gcyl(ug, 0.028, 0.028, 0.016, 5.148, 1.06, zc, chromeMat, 12, 0, 0, Math.PI / 2);
+        gcyl(ug, 0.022, 0.022, 0.065, 5.195, 1.06, zc, chromeMat, 14, 0, 0, Math.PI / 2);
+        gcyl(ug, 0.011, 0.011, 0.03, 5.228, 1.06, zc, chromeMat, 10, 0, 0, Math.PI / 2);
+        gbox(ug, 0.045, 0.01, 0.016, 5.245, 1.075, zc, chromeMat, 0, 0, 0.3);
+        gcyl(ug, 0.018, 0.018, 0.12, 5.24, 0.26, zc, chromeMat, 10);
+        gcyl(ug, 0.018, 0.018, 0.10, 5.19, 0.21, zc, chromeMat, 10, 0, 0, Math.PI / 2);
+
+        CUR.colliders.push({ minX: x1 + 0.14, maxX: x1 + 0.50, minZ: zc - 0.21, maxZ: zc + 0.21 });
+        plain({
+          obj: ug, range: 2.4,
+          prompt: function () { return '看看小便池'; },
+          use: function () {
+            G.say('一排白色陶瓷小便斗，地砖上留着没冲干净的尿渍。<br>——反正你也用不上。', 4200);
+          }
+        });
+      }
+      for (const um of [2.925, 3.775, 4.625]) {
+        box(0.38, 0.42, 0.025, 5.33, 0.72, Z(um), urCer, { uv: false });
+      }
     }
 
     /* ============ 5. 尽头墙：磨砂窗 + 白色拖把池 + 抹布拖把 + 排风口 ============ */
@@ -2261,7 +2310,7 @@ window.World = (function () {
     ['男厕', '女厕'].forEach(function (nm, i) {
       const d = makeDoor({
         x: i === 0 ? 6.6 : 3.0, z: CZ2, ry: 0, w: 1.0, key: 'wc' + i,
-        label: nm, name: nm, sub: '厕所', swing: 1.5
+        label: nm, name: nm, sub: '厕所', swing: -1.5
       });
       CUR.doors['wc' + i] = d;
       if (i === 0) toiletRoom(5.0, 8.2, SZ1, SB2, nm, 'wc0');
@@ -3010,15 +3059,22 @@ window.World = (function () {
       }
     });
 
+    const can210 = makeMonsterCan(RX2 - 1.55, 1.21, CZc + 0.45, 0);
+    const recCan210 = item(can210, {
+      range: 2.4, prompt: () => '拾取 魔爪',
+      use: function () { recCan210.hidden = true; detach(can210); G.pickup('monster'); }
+    });
+
     /* ---- 课桌：五列，前四列各 4 人，第五列 5 人 ---- */
     const rowsX = [-2.9, -4.35, -5.8, -7.25, -8.7];
     const colsZ = [CZc - 2.9, CZc - 1.45, CZc, CZc + 1.45, CZc + 2.9];
     const perCol = [5, 5, 4, 4, 4];   // 22 个学号：靠墙两列各 5 人，其余三列各 4 人
     let herChair = null;
+    let myDesk = null;
     let emptyDesk = null;
     colsZ.forEach((cz0, ci) => {
       for (let ri = 0; ri < perCol[ci]; ri++) {
-        desk(rowsX[ri], cz0, -Math.PI / 2);
+        const dk = desk(rowsX[ri], cz0, -Math.PI / 2);
         const mine = (ci === 2 && ri === 0);
         const vacant = (ci === 1 && ri === 0);
         const luSeat = (ci === 3 && ri === 0);      // 卢缪博：从门数第二列第一排（我左边，人在 316）
@@ -3030,7 +3086,7 @@ window.World = (function () {
             cz0 + (luSeat ? 0.05 : 0),
             -Math.PI / 2 + (luSeat ? 0.17 : (zhSeat ? -0.1 : 0))
           );
-          if (mine) herChair = ch;
+          if (mine) { herChair = ch; myDesk = dk; }
           if (vacant) { emptyDesk = { x: rowsX[ri], z: cz0, chair: ch }; }   // 13 号：从门往窗数第四列 · 第一排
         } else {
           // 放学了：其余椅子全部倒扣在桌面上
@@ -3044,8 +3100,19 @@ window.World = (function () {
 
     plain({
       obj: herChair, range: 2.2,
-      prompt: () => (G.isSitting() ? '站起来' : '坐下 · 我的椅子'),
-      use: () => G.toggleSit(-(HX - 0.52) - 9.2, -HZ, Math.PI / 2)
+      prompt: () => (G.isSitting() ? '站起来（ESC）' : '坐下 · 我的椅子'),
+      use: () => {
+        if (G.isSitting()) { G.toggleSit(); return; }
+        if (!herChair || !myDesk) return;
+        herChair.updateWorldMatrix(true, false);
+        myDesk.updateWorldMatrix(true, false);
+        const cw = herChair.getWorldPosition(new THREE.Vector3());
+        const dw = myDesk.getWorldPosition(new THREE.Vector3());
+        const dx = dw.x - cw.x, dz = dw.z - cw.z, len = Math.hypot(dx, dz) || 1;
+        const sx = cw.x + (dx / len) * 0.06, sz = cw.z + (dz / len) * 0.06;
+        const yaw = Math.atan2(-dx, -dz);
+        G.toggleSit(sx, sz, yaw, '你在自己的座位上坐下了。按 ESC 离开座位。');
+      }
     });
 
     // 桌角的学号贴纸
@@ -3309,6 +3376,12 @@ window.World = (function () {
     item(card, {
       prompt: () => '拾取 门禁卡', range: 2.6,
       use: () => { detach(card); G.pickup('card'); G.say('一张教师门禁卡，卡套里夹着值班表。<br>卡背面写着：<em>四楼机房 · 24h</em>。', 4600); G.canteenScare(); }
+    });
+
+    const canCanteen = makeMonsterCan(4.0, 0.845, 4.2, Math.PI);
+    const recCanCanteen = item(canCanteen, {
+      range: 2.4, prompt: () => '拾取 魔爪',
+      use: function () { recCanCanteen.hidden = true; detach(canCanteen); G.pickup('monster'); }
     });
     for (const lz of [3.4, 6.4]) tube(CTX, 2.95, lz, { w: 1.4, on: false, flick: 0.5, color: 0xffe9c8 });
     // 门（开在西端，朝食堂里推）
@@ -4369,7 +4442,14 @@ window.World = (function () {
     deskG.position.set(TDX, 0, TDZ);
     room316Group.add(deskG);
     CUR.group = deskG;
-    const deskColStart = CUR.colliders.length;
+    let deskColStart = CUR.colliders.length;
+    function deskColFlush() {
+      for (let dci = deskColStart; dci < CUR.colliders.length; dci++) {
+        const dc = CUR.colliders[dci];
+        dc.minX += TDX; dc.maxX += TDX; dc.minZ += TDZ; dc.maxZ += TDZ;
+      }
+      deskColStart = CUR.colliders.length;
+    }
 
     /* 中央一整张长方形浅胡桃木长桌（无缝一整块桌面，无桌面挡板，保留桌腿与横梁） */
     box(3.42, 0.06, 1.78, -44.5, 0.73, -5.6, woodTableMat(), { unit: 3.4, collide: true });
@@ -4427,6 +4507,11 @@ window.World = (function () {
     snackPack(luWs, -0.44, 0.76, 0.26, 0.35, 0xe04838, '薯片');
     snackPack(luWs, -0.46, 0.76, 0.06, -0.2, 0xf2c238, '脆脆');
     drinkBottle(luWs, 0.46, 0.76, 0.20, 0x7a3b1c, 0xd83b2f, 0xe8e4dc);
+    const can316T = makeMonsterCan(-44.45, 0.83, -4.83, 0);
+    const recCan316T = item(can316T, {
+      range: 2.4, prompt: () => '拾取 魔爪',
+      use: function () { recCan316T.hidden = true; detach(can316T); G.pickup('monster'); }
+    });
     /* 卢缪博座位右手边的餐巾纸（面朝北排显示器时右手侧，送纸支线取纸点） */
     const luTissue = new THREE.Group();
     luTissue.position.set(-43.05, 0.76, -4.94); luTissue.rotation.y = -0.22; add(luTissue);
@@ -4469,6 +4554,7 @@ window.World = (function () {
     memberChair(-47.48, -5.6, -Math.PI / 2);                // 学姐的主位（她坐着，西短边）
     memberChair(-47.48, -6.62, -Math.PI / 2 + 0.3);         // 学姐的第二把
     memberChair(-41.98, -5.6, Math.PI / 2);                 // 张赫伦（东短边，与学姐正对）
+    deskColFlush();
     CUR.group = room316Group;
     // 卢缪博买的那把滑轮椅——被老张坐坏了，歪在西墙角落
     const brokenChair = graySwivel(-49.4, -2.2, 0.6);
@@ -4481,19 +4567,28 @@ window.World = (function () {
       }
     });
     CUR.group = deskG;
+    deskColStart = CUR.colliders.length;
     // 我可以坐在自己位置上开电脑 / 喝饮料
     plain({
       obj: myStation, range: 2.4,
       prompt: function () {
+        if (G.isSitting()) return '站起来（ESC）';
         if (G.state.drink && G.state.drink !== 'coffee') return '坐下来喝一口';
-        return G.isSitting() ? '站起来' : '坐下 · 我的工位';
+        return '坐下 · 我的工位';
       },
       use: function () {
+        if (G.isSitting()) { G.toggleSit(); return; }
         if (G.state.drink && G.state.drink !== 'coffee') { G.drinkSelf(); return; }
-        G.toggleSit(18.4 - TDX, 4.45 - TDZ, Math.PI);
+        myStation.updateWorldMatrix(true, false);
+        const pSeat = myStation.localToWorld(new THREE.Vector3(0, 0, 0.86));
+        const pScr = myStation.localToWorld(new THREE.Vector3(0, 0, -0.10));
+        const dx = pScr.x - pSeat.x, dz = pScr.z - pSeat.z;
+        const yaw = Math.atan2(-dx, -dz);
+        G.toggleSit(pSeat.x, pSeat.z, yaw, '你在工位前坐下了。按 ESC 离开座位，或点屏幕交互。');
       }
     });
 
+    deskColFlush();
     CUR.group = room316Group;
     /* 照片 P2：机柜旁还有第二台机柜 + 白色饮水机 */
     serverRack(-46.85, -9.55, 0);
@@ -4564,12 +4659,15 @@ window.World = (function () {
     });
 
     CUR.group = deskG;
+    deskColStart = CUR.colliders.length;
     /* 卢缪博：平时坐在北排中间工位打游戏，概率起身走动 */
     CUR.walkabouts = CUR.walkabouts || [];
+    deskColFlush();
     CUR.group = room316Group;
     const luNpc = npcLuSit(-43.6 + TDX, -4.45 + TDZ, Math.PI);
     const luWalk = npcLu(-43.6 + TDX, -4.45 + TDZ, Math.PI); luWalk.visible = false;
     CUR.group = deskG;
+    deskColStart = CUR.colliders.length;
     const luCol = { minX: -43.86, maxX: -43.34, minZ: -4.65, maxZ: -4.25 };
     CUR.colliders.push(luCol);
     const luWb = { key: 'lu', idleG: luNpc, walkG: luWalk, col: luCol, mirror: true,
@@ -4647,9 +4745,11 @@ window.World = (function () {
     });
 
     /* 张赫伦（二维火柴人）：平时站在工位（南排东端）后面，概率来回踱步 */
+    deskColFlush();
     CUR.group = room316Group;
     const helenNpc = npcHelen(-41.6 + TDX, -4.9 + TDZ, -Math.PI / 2);
     CUR.group = deskG;
+    deskColStart = CUR.colliders.length;
     const hCol = { minX: -41.76, maxX: -41.44, minZ: -4.98, maxZ: -4.82 };
     CUR.colliders.push(hCol);
     CUR.walkabouts.push({ key: 'helen', idleG: helenNpc, walkG: helenNpc, col: hCol, mirror: true,
@@ -4706,6 +4806,7 @@ window.World = (function () {
       use: function () { G.takeIng('powder'); }
     });
 
+    deskColFlush();
     CUR.group = room316Group;
     /* 学姐工位背后的边台（拉长成完整边柜）：上面放银灰制冰机与双门小冰箱 + 饮料模型（均在边台上） */
     gbox(room316Group, 0.62, 0.71, 1.95, -48.0, 0.355, -3.5, woodTableMat());
@@ -4789,8 +4890,14 @@ window.World = (function () {
       const cc = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.144, 16), monsterCanMats());
       cc.position.set(cp[0], 0.76 + 0.072, cp[1]); cc.castShadow = true; room316Group.add(cc);
     }
+    const can316Side = makeMonsterCan(-48.0, 0.83, -3.07, Math.PI / 2);
+    const recCan316Side = item(can316Side, {
+      range: 2.4, prompt: () => '拾取 魔爪',
+      use: function () { recCan316Side.hidden = true; detach(can316Side); G.pickup('monster'); }
+    });
 
     CUR.group = deskG;
+    deskColStart = CUR.colliders.length;
     /* 水产的工位（北排最左）：左屏登录界面（密码在速写本上），右屏品红壁纸 */
     const pcScr = new THREE.Mesh(new THREE.PlaneGeometry(0.492, 0.292),
       new THREE.MeshBasicMaterial({ map: TEX.pcLogin }));
@@ -4823,6 +4930,7 @@ window.World = (function () {
       bk.rotation.z = -0.06 * i; add(bk);
     });
 
+    deskColFlush();
     CUR.group = room316Group;
     /* 杂物：牛皮纸箱堆、开口纸箱与带提手牛皮纸袋（放在边台西侧空档，避开过道） */
     kraftBoxMesh(room316Group, -48.95, 0, -3.35, 0.52, 0.40, 0.46, 0.10, false);
@@ -4907,17 +5015,15 @@ window.World = (function () {
       return g;
     }
     CUR.group = deskG;
+    deskColStart = CUR.colliders.length;
     // 中央长桌（两排工位之间的空当）
     clutter(-45.15, 0.76, -6.3, 'papers');
     clutter(-45.12, 0.76, -4.9, 'calc');
     clutter(-44.02, 0.76, -4.88, 'tissue');
     clutter(-43.55, 0.76, -6.30, 'pad');
     clutter(-42.98, 0.76, -6.25, 'cup');
+    deskColFlush();
     CUR.group = room316Group;
-    for (let dci = deskColStart; dci < CUR.colliders.length; dci++) {
-      const dc = CUR.colliders[dci];
-      dc.minX += TDX; dc.maxX += TDX; dc.minZ += TDZ; dc.maxZ += TDZ;
-    }
     // 直接挂在 room316Group 下的新增家具碰撞盒：在此处（平移补偿循环之后）按房间局部坐标推入，
     // 只经过末尾 (-x-26.4, -z) 变换，与视觉位置严丝合缝。
     CUR.colliders.push({ minX: -48.35, maxX: -47.65, minZ: -4.52, maxZ: -2.48 });   // 学姐背后边台（含制冰机/冰箱）
@@ -5550,6 +5656,12 @@ window.World = (function () {
     });
     keyRec.obj.position.set(11.0, 0.70, RZ1 + 1.45);
 
+    const can414 = makeMonsterCan(5.34, 0.845, -3.95, 0);
+    const recCan414 = item(can414, {
+      range: 2.4, prompt: () => '拾取 魔爪',
+      use: function () { recCan414.hidden = true; detach(can414); G.pickup('monster'); }
+    });
+
     CUR.triggers.push({ x: 11.2, z: 0.4, r: 2.4, once: true, fn: () => G.stairEvent4F() });
     CUR.triggers.push({ x: 5.5, z: 0.0, r: 2.2, once: true, fn: () => G.floor4Event() });
 
@@ -5591,11 +5703,16 @@ window.World = (function () {
     box(6.6, 0.5, 1.1, -5.0, 2.7, -7.0, M.steel, { unit: 1.0 });
     box(6.6, 0.5, 1.1, -5.0, 2.7, -4.6, M.steel, { unit: 1.0 });
 
-    // 保险丝（操作台下）
-    const f3 = makeFuse(-6.2, 0.55, -5.2, 0.2);
-    item(f3, {
-      prompt: () => '拾取 保险丝 (3/3)', range: 2.6,
-      use: () => { detach(f3); G.pickup('fuse'); G.say('操作台底下，一根保险丝卡在排水管边上。<br>手上全是油。', 4200); }
+    // 保险丝（操作台靠西侧过道一端的前沿台面空档，避开电磁炉与台面下实心柜体）
+    const f3 = makeFuse(-7.85, 0.979, -4.92, 0.2);
+    const recF3 = item(f3, {
+      prompt: () => '拾取 保险丝', range: 2.6,
+      use: () => { recF3.hidden = true; detach(f3); G.pickup('fuse'); G.say('操作台边沿放着一根保险丝，铜丝还是亮的。<br>手上全是油。', 4200); }
+    });
+    const canCook = makeMonsterCan(-7.85, 1.01, -5.48, -Math.PI / 2);
+    const recCanCook = item(canCook, {
+      range: 2.4, prompt: () => '拾取 魔爪',
+      use: function () { recCanCook.hidden = true; detach(canCook); G.pickup('monster'); }
     });
 
     CUR.doors.cooking = makeDoor({
@@ -5677,13 +5794,39 @@ window.World = (function () {
   function makeFuse(x, y, z, ry) {
     const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry || 0; g.rotation.z = 0.12;
     const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.1, 10),
-      new THREE.MeshStandardMaterial({ color: 0xb9c9c2, transparent: true, opacity: 0.75, roughness: 0.15, emissive: 0x223322 }));
+      new THREE.MeshStandardMaterial({ color: 0xb9c9c2, transparent: true, opacity: 0.75, roughness: 0.15, emissive: 0x35593d, emissiveIntensity: 1.15 }));
     glass.rotation.z = Math.PI / 2; g.add(glass);
     const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.09, 6), new THREE.MeshBasicMaterial({ color: 0x8a8a6a }));
     wire.rotation.z = Math.PI / 2; g.add(wire);
     for (const sx of [-0.055, 0.055]) {
       const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.026, 10), M.metalLight);
       cap.rotation.z = Math.PI / 2; cap.position.x = sx; g.add(cap);
+    }
+    return g;
+  }
+
+  function makeMonsterCan(x, y, z, ry) {
+    const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry || 0;
+    const bodyM = stdM(0x14171a, 0.3, 0.45);
+    const clawM = new THREE.MeshBasicMaterial({ color: 0x45e055 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.14, 14), bodyM);
+    body.castShadow = true; body.receiveShadow = true; g.add(body);
+    for (const sy of [-1, 1]) {
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.0336, 0.0336, 0.006, 14), M.metalLight);
+      rim.position.y = sy * 0.067; rim.castShadow = true; rim.receiveShadow = true; g.add(rim);
+    }
+    const tab = new THREE.Mesh(new THREE.TorusGeometry(0.0075, 0.002, 6, 12), M.metalLight);
+    tab.rotation.x = Math.PI / 2; tab.position.set(0, 0.0705, 0.003); g.add(tab);
+    // 三道绿色爪痕贴在局部 +z 面，ry 朝向由 (sin ry, 0, cos ry) 决定
+    const clawX = [-0.0125, 0, 0.0125], clawA = [0.18, 0, -0.18];
+    for (let i = 0; i < 3; i++) {
+      const xo = clawX[i];
+      const zs = Math.sqrt(0.033 * 0.033 - xo * xo) + 0.0012;
+      const cl = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.082, 0.004), clawM);
+      cl.position.set(xo, 0.002, zs);
+      cl.rotation.y = Math.asin(xo / 0.033);
+      cl.rotation.z = clawA[i];
+      g.add(cl);
     }
     return g;
   }

@@ -17,8 +17,9 @@ window.VRM = (function () {
   let walkPhase = 0, breath = 0, ready = false;
   let mirrorT = -1, mirrorDone = null;
   let bossMode = 'hidden', bossT = 0, bossBlink = 2;
-  let fpMode = false;
+  let fpMode = false, hiddenBySit = false;
   let expA = {}, expB = {};             // 当前表情权重（平滑过渡用）
+  const pFootRestQ = { L: null, R: null }, pThighRestDir = { L: null, R: null };
 
   const EXPR_PLAYER_MIRROR = { Fcl_ALL_Neutral: 0.2, Fcl_MTH_Joy: 0.62, Fcl_EYE_Spread: 0.5, Fcl_BRW_Sorrow: 0.25 };
   const EXPR_BOSS = { Fcl_ALL_Joy: 0.92, Fcl_EYE_Spread: 0.65 };
@@ -81,6 +82,14 @@ window.VRM = (function () {
         pEyeLocal.x = hp.x; pEyeLocal.y = hp.y + 0.06; pEyeLocal.z = hp.z + 0.08;
       }
       if (fL) pAnkleH = Math.max(0.03, fL.getWorldPosition(new THREE.Vector3()).y + pFoot);
+      if (fL) pFootRestQ.L = fL.getWorldQuaternion(new THREE.Quaternion());
+      if (fR) pFootRestQ.R = fR.getWorldQuaternion(new THREE.Quaternion());
+      for (const side of ['L', 'R']) {
+        const u = pB['J_Bip_' + side + '_UpperLeg'], m = pB['J_Bip_' + side + '_LowerLeg'];
+        if (u && m) {
+          pThighRestDir[side] = m.getWorldPosition(new THREE.Vector3()).sub(u.getWorldPosition(new THREE.Vector3())).normalize();
+        }
+      }
       if (fL && fR) {
         const fl = fL.getWorldPosition(new THREE.Vector3()), fr = fR.getWorldPosition(new THREE.Vector3());
         pFootRest.L.x = fl.x; pFootRest.L.z = fl.z;
@@ -117,7 +126,7 @@ window.VRM = (function () {
   const pVisRestore = [];
   const pMatRestore = [];
   const pIndexRestore = [];
-  const fpCfg = { leadStand: -0.05, leadDown: -0.17, legFwd: 0.46, legSpread: 0.16 };
+  const fpCfg = { leadStand: -0.05, leadDown: -0.155, legFwd: 0.19, legSpread: 0.04 };
 
   function hideHead() {
     if (!pRoot) return;
@@ -191,6 +200,7 @@ window.VRM = (function () {
     if (!ready || !pRoot) return;
     scene.add(pRoot);
     fpMode = true;
+    hiddenBySit = false;
     pRoot.visible = true;
     if (pVisRestore.length || pMatRestore.length || pIndexRestore.length) showHead();
     hideHead();
@@ -199,7 +209,9 @@ window.VRM = (function () {
   function detachPlayerWorld(pos, yaw) {
     if (!pRoot) return;
     fpMode = false;
+    hiddenBySit = false;
     scene.add(pRoot);
+    pRoot.visible = true;
     pRoot.position.set(pos.x, pos.y + pFoot, pos.z);
     pRoot.rotation.set(0, (yaw + Math.PI) - pFwdAngle, 0);
     showHead();
@@ -235,10 +247,12 @@ window.VRM = (function () {
     down(pB.J_Bip_R_UpperArm, pRest.J_Bip_R_UpperArm, 1.0);
     down(pB.J_Bip_L_LowerArm, pRest.J_Bip_L_LowerArm, -0.25);
     down(pB.J_Bip_R_LowerArm, pRest.J_Bip_R_LowerArm, 0.25);
-    // 缓慢的歪头
-    if (pB.J_Bip_C_Head) {
-      pB.J_Bip_C_Head.rotation.z = Math.sin(mirrorT * 0.7) * 0.05;
+    // 缓慢的歪头（基于 rest 四元数小幅叠加，颈骨保持 pRest）
+    if (pB.J_Bip_C_Head && pRest.J_Bip_C_Head) {
+      pB.J_Bip_C_Head.quaternion.copy(pRest.J_Bip_C_Head)
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.sin(mirrorT * 0.7) * 0.06));
     }
+    if (pB.J_Bip_C_Head) pB.J_Bip_C_Head.scale.setScalar(1);
     return true;
   }
 
@@ -282,10 +296,26 @@ window.VRM = (function () {
   /* 每帧：主角身体走/呼吸 + 照镜子 + Boss */
   function tick(dt, s) {
     if (!ready) return;
+    s = s || {};
+    if (pRoot) {
+      for (const k in pB) { if (pRest[k]) pB[k].quaternion.copy(pRest[k]); }
+      if (fpMode && mirrorT < 0) {
+        if (pB.J_Bip_C_Head) pB.J_Bip_C_Head.scale.setScalar(0.001);
+      } else {
+        if (!fpMode && (pVisRestore.length || pMatRestore.length || pIndexRestore.length)) showHead();
+        if (pB.J_Bip_C_Head) pB.J_Bip_C_Head.scale.setScalar(1);
+      }
+      if (fpMode && mirrorT < 0 && s.sitting) {
+        pRoot.visible = false;
+        hiddenBySit = true;
+      } else if (hiddenBySit) {
+        pRoot.visible = true;
+        hiddenBySit = false;
+      }
+    }
     if (pRoot && pRoot.visible && mirrorT < 0) {
       const ck = s.crouch || 0;
       const groundY = (s.playerY || 0);
-      for (const k in pB) { if (pRest[k]) pB[k].quaternion.copy(pRest[k]); }
 
       if (fpMode && s.playerPos && camera) {
         const camYaw = s.yaw || 0;
@@ -298,19 +328,13 @@ window.VRM = (function () {
         const leadNow = fpCfg.leadStand * (1 - tDown) + fpCfg.leadDown * tDown;
 
         const mv = s.moving && !s.sitting ? 1 : 0;
-        walkPhase += dt * (mv ? (s.run ? 8.4 : 5.6) : 0);
+        const baseSpd = s.run ? 4.8 : 2.6;
+        const spRatio = mv ? Math.max(0.25, Math.min(1.3, (s.speed !== undefined ? s.speed : baseSpd) / baseSpd)) : 0;
+        walkPhase += dt * (mv ? (s.run ? 8.4 : 5.6) * spRatio : 0);
         breath += dt;
-        const sw = mv ? (s.run ? 0.32 : 0.2) : 0;
+        const sw = mv ? (s.run ? 0.24 : 0.14) * Math.min(1, spRatio) : 0;
         const legSwing = Math.sin(walkPhase) * sw;
 
-        const rotWorld = function (b, axis, ang) {
-          if (!b || !ang) return;
-          b.parent.updateMatrixWorld(true); b.updateMatrixWorld(true);
-          const dq = new THREE.Quaternion().setFromAxisAngle(axis, ang);
-          const bq = b.getWorldQuaternion(new THREE.Quaternion()), pq = b.parent.getWorldQuaternion(new THREE.Quaternion());
-          b.quaternion.copy(pq.invert().multiply(dq).multiply(bq));
-          b.updateMatrixWorld(true);
-        };
         const aimRigid = function (b, childB, dirWorld) {
           if (!b || !childB) return;
           b.parent.updateMatrixWorld(true); b.updateMatrixWorld(true);
@@ -331,18 +355,23 @@ window.VRM = (function () {
         const hipC = pB.J_Bip_C_Hips ? pB.J_Bip_C_Hips.getWorldPosition(new THREE.Vector3()) : pRoot.position.clone();
 
         for (const side of ['L', 'R']) {
-          const u = pB['J_Bip_' + side + '_UpperLeg'], ft = pB['J_Bip_' + side + '_Foot'];
-          if (u && ft) {
-            const H = u.getWorldPosition(new THREE.Vector3()), F0 = ft.getWorldPosition(new THREE.Vector3());
-            const vOff = F0.clone().sub(H);
-            const vTF = vOff.clone().applyAxisAngle(rightW, 1);
-            const sF = (vTF.dot(fwdW) > vOff.dot(fwdW)) ? 1 : -1;
-            const outSign = ((H.clone().sub(hipC)).dot(rightW) >= 0) ? 1 : -1;
-            const vTS = vOff.clone().applyAxisAngle(fwdW, 1);
-            const sS = ((vTS.dot(rightW) - vOff.dot(rightW)) * outSign > 0) ? 1 : -1;
-            const lsw = side === 'L' ? legSwing : -legSwing;
-            rotWorld(u, rightW, sF * (fpCfg.legFwd + lsw));
-            rotWorld(u, fwdW, sS * fpCfg.legSpread);
+          const u = pB['J_Bip_' + side + '_UpperLeg'], m = pB['J_Bip_' + side + '_LowerLeg'], ft = pB['J_Bip_' + side + '_Foot'];
+          if (!u) continue;
+          const outSign = (u.getWorldPosition(new THREE.Vector3()).sub(hipC).dot(rightW) >= 0) ? 1 : -1;
+          const lsw = side === 'L' ? legSwing : -legSwing;
+          if (m && pThighRestDir[side]) {
+            const wantThigh = pThighRestDir[side].clone().applyQuaternion(pRoot.quaternion)
+              .applyAxisAngle(rightW, fpCfg.legFwd + lsw)
+              .applyAxisAngle(fwdW, -outSign * fpCfg.legSpread);
+            aimRigid(u, m, wantThigh);
+          }
+          // 脚踝世界朝向回到随身体 yaw 旋转的 rest 足部朝向，鞋底保持水平贴地
+          if (ft && pFootRestQ[side]) {
+            ft.parent.updateMatrixWorld(true);
+            const pq = ft.parent.getWorldQuaternion(new THREE.Quaternion());
+            const wantFq = pRoot.quaternion.clone().multiply(pFootRestQ[side]);
+            ft.quaternion.copy(pq.invert().multiply(wantFq));
+            ft.updateMatrixWorld(true);
           }
         }
 

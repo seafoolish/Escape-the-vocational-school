@@ -57,7 +57,7 @@
     scares: 0, clues: 0, mirror: false,
     fuseTaken: false, key316: false, cardUsed: false,
     hintSeen: {}, chopQuest: 0, chopTaken: false, coffeeMade: false, coffeeGiven: false, metZhang: false,
-    phone: 0, knowPhonePw: false, phoneUnlocked: false,
+    phone: 0, knowPhonePw: false, phoneUnlocked: false, monster: 0,
     dogQuest: 0, pcLogin: false,
     knowZhangPw: false, zhangPcOpen: false, coffeeHinted: false, yuMet: false,
     ipad: 0, ipadUnlocked: false, zhangToilet: 'none', paper: 0, zhangClue: false,
@@ -71,14 +71,29 @@
   function standEyeH() {
     return (window.VRM && VRM.isReady && VRM.isReady() && VRM.getEyeHeight) ? VRM.getEyeHeight() : EYE;
   }
+  function curEyeH() {
+    return sitting ? (standEyeH() - 0.34) : (standEyeH() - player.crouch * 0.44);
+  }
+  const BASE_FOV = 68;
+  const WALK = 2.6, RUN = 4.8, CROUCH_SPD = 1.35;
+  const GRAV = 18.0, ACCEL = 20, DECEL = 28, TURN_ACCEL = 34, AIR_ACCEL = 5;
   const player = {
     pos: new THREE.Vector3(-5.3, 0, -8.2),
     yaw: 0, pitch: 0, bob: 0, bobY: 0, stepAcc: 0,
     stamina: 100, stamRegen: 0, exhausted: false, breathT: 0,
     crouched: false, crouch: 0, running: false, landDip: 0,
-    y: 0, vy: 0, g: 3.4
+    y: 0, vy: 0, g: 3.4,
+    vx: 0, vz: 0, hSpeed: 0, onGround: true, jumpCd: 0, roll: 0,
+    bobAmp: 0, landVel: 0, gVis: 3.4, runBlend: 0, fov: BASE_FOV,
+    airMaxSpd: 4.8, hbT: 0
   };
   let sitting = false;
+  let sitReturn = null;
+  let heldItem = null;
+  let drinkCd = 0, drinkAnimT = -1;
+  const hintbarEl = document.getElementById('hintbar');
+  const SIT_HINTBAR_TEXT = 'ESC / E 离开座位 · 移动鼠标环顾四周';
+  let hintbarOrigHTML = null;
 
   let mode = 'menu';         // menu | playing | paused | keypad | book | end
 
@@ -130,7 +145,23 @@
   };
   const FLOOR_LABEL = { 1: '门厅 · 1F', 2: '210 · 2F', 3: '316 · 3F', 4: '机房 · 4F' };
   const slots = {};
-  document.querySelectorAll('.slot').forEach(el => { slots[el.dataset.item] = el; });
+  document.querySelectorAll('.slot').forEach(el => {
+    slots[el.dataset.item] = el;
+    el.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+    el.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (mode === 'playing') useHotbarItem(el.dataset.item);
+    });
+  });
+  const drinkSlotEl = document.getElementById('drinkSlot');
+  const drinkCntEl = document.getElementById('drinkCnt');
+  if (drinkSlotEl) {
+    drinkSlotEl.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+    drinkSlotEl.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (mode === 'playing') drinkMonster();
+    });
+  }
 
   /* ---------------- 台词 / UI ---------------- */
   let subTimer = 0;
@@ -708,7 +739,8 @@
 
 
   function updateInv() {
-    const map = { flashlight: state.flashlight, fuse: state.fuse, card: state.card, key: state.key, phone: state.phone };
+    const map = { flashlight: state.flashlight, fuse: state.fuse, card: state.card, key: state.key, phone: state.phone, ipad: state.ipad };
+    if (heldItem && (map[heldItem] || 0) <= 0) heldItem = null;
     for (const k in slots) {
       const n = map[k] || 0;
       const had = slots[k].classList.contains('has');
@@ -718,6 +750,84 @@
       cnt.textContent = n > 1 ? n : '';
       if (n > 0 && !had) { slots[k].classList.remove('pop'); void slots[k].offsetWidth; slots[k].classList.add('pop'); }
     }
+    if (drinkCntEl) drinkCntEl.textContent = String(state.monster || 0);
+    if (drinkSlotEl) drinkSlotEl.classList.toggle('has', (state.monster || 0) > 0);
+    refreshSlotSel();
+  }
+
+  function refreshSlotSel() {
+    for (const k in slots) {
+      let on = false;
+      if (k === 'flashlight') on = flashOn && state.flashlight > 0;
+      else if (k === 'phone') on = (mode === 'phone');
+      else if (k === 'ipad') on = (mode === 'ipad');
+      else if (k === 'fuse' || k === 'card' || k === 'key') on = (heldItem === k);
+      slots[k].classList.toggle('sel', !!on);
+    }
+  }
+
+  function useHotbarItem(itemKey) {
+    if (mode !== 'playing') return;
+    if (itemKey === 'flashlight') {
+      if (state.flashlight > 0) toggleFlash();
+      else say('手电筒还没拿到（去 210 拉开你自己的抽屉看看）。', 2800);
+    } else if (itemKey === 'fuse') {
+      if (state.fuse > 0) {
+        heldItem = (heldItem === 'fuse' ? null : 'fuse');
+        Sfx.ui();
+        if (heldItem === 'fuse') say('你拿出了保险丝（身上共 ' + state.fuse + ' 根）。去一楼门厅配电箱按 E 安装。', 2800);
+      } else {
+        say(state.installed > 0 ? '保险丝已经装进配电箱了（已装 ' + state.installed + '/3）。' : '身上没有保险丝：210 讲台柜、210 储物柜（密码5403）、1F烹饪实训室各有一根。', 4200);
+      }
+    } else if (itemKey === 'card') {
+      if (state.card > 0) {
+        heldItem = (heldItem === 'card' ? null : 'card');
+        Sfx.ui();
+        if (heldItem === 'card') say('你拿出了门禁卡。去四楼电脑房（机房）门边按 E 刷卡开门。', 3200);
+      } else {
+        say('身上没有门禁卡（去二楼教师食堂的打饭窗口餐台上拿）。', 3600);
+      }
+    } else if (itemKey === 'key') {
+      if (state.key > 0) {
+        heldItem = (heldItem === 'key' ? null : 'key');
+        Sfx.ui();
+        if (heldItem === 'key') say('你拿出了大门钥匙。去一楼学校大门按 E 开门（需先通电）。', 3200);
+      } else {
+        say('还没有大门钥匙（通电后去四楼机房的主控台抽屉找）。', 3200);
+      }
+    } else if (itemKey === 'phone') {
+      if (state.phone > 0) openPhone();
+      else say('身上没有手机（去二楼班主任办公室的朱捷手机保管箱里拿）。', 3200);
+    } else if (itemKey === 'ipad') {
+      openIPad();
+    }
+    refreshSlotSel();
+  }
+
+  function drinkMonster() {
+    if (mode !== 'playing') return;
+    if (drinkCd > 0) return;
+    if (state.monster <= 0) {
+      say('身上没有魔爪了。210 讲台、1F 烹饪实训室、2F 教师食堂、316 工位旁和 4F 机房找找。', 3000);
+      return;
+    }
+    drinkCd = 1.5;
+    state.monster--;
+    player.stamina = 100;
+    player.exhausted = false;
+    player.breathT = 0;
+    player.stamRegen = 0;
+    ui.stam.firstElementChild.style.width = player.stamina + '%';
+    ui.stam.classList.toggle('on', player.stamina < 99);
+    ui.stam.classList.toggle('low', player.stamina < 28 || player.exhausted);
+    updateInv();
+    if (window.Sfx && Sfx.drinkMonster) Sfx.drinkMonster();
+    drinkAnimT = 0;
+    if (drinkSlotEl) {
+      drinkSlotEl.classList.add('sel');
+      setTimeout(function () { drinkSlotEl.classList.remove('sel'); }, 650);
+    }
+    say('「嗤——」拉开拉环，仰头灌下一整罐魔爪。<br>体力回满了，腿又有劲了。', 3200);
   }
 
   function flashScreen(color, ms) {
@@ -741,6 +851,7 @@
         setObjective('找找教室里还有什么东西');
       }
       if (k === 'card') setObjective('去四楼，用门禁卡开电脑房');
+      if (k === 'monster') { updateInv(); say('捡到一罐魔爪。按 <em>G</em> 或点右下角的魔爪图标喝掉，回满体力。', 3600); }
       if (k === 'key') setObjective('回一楼，从大门出去');
       if (k === 'fuse' && state.fuse >= 3) setObjective('去一楼配电箱，把三根保险丝装上');
     },
@@ -775,6 +886,8 @@
     changeFloor: changeFloor,
     pos: function () { return player.pos; },
     toggleSit: toggleSit,
+    leaveSeat: leaveSeat,
+    drinkMonster: drinkMonster,
     isSitting: function () { return sitting; },
     corridorEvent2F: corridorEvent2F,
     stairEvent2F: stairEvent2F,
@@ -906,6 +1019,7 @@
     if (n < 1 || n > 4) return;
     let sp = null;
     transitioning = true;
+    player.vx = player.vz = 0; player.vy = 0; player.y = 0;
     ui.fade.classList.add('on');
     setTimeout(() => {
       sp = world.setFloor(n);
@@ -916,9 +1030,13 @@
         say('这层走不过去。', 2200);
         return;
       }
-      sitting = false;
-      player.y = 0; player.vy = 0;
+      clearSitSilent();
+      player.y = 0; player.vy = 0; player.vx = 0; player.vz = 0;
+      player.hSpeed = 0; player.onGround = true; player.crouched = false;
       player.pos.set(sp.x, 0, sp.z);
+      player.g = (world.current - 1) * 3.4;
+      updateHeight(0.016);
+      player.gVis = player.g;
       player.yaw = sp.yaw || 0;
       player.pitch = sp.pitch || 0;
       refreshFocus();
@@ -932,31 +1050,74 @@
   }
 
   /* ---------------- 坐下 / 跳跃 ---------------- */
-  function toggleSit(x, z, yaw) {
-    if (transitioning) return;
-    sitting = !sitting;
-    if (sitting) {
-      player.pos.set(x, 0, z);
-      player.yaw = (yaw === undefined ? 0 : yaw);
-      player.pitch = -0.03;
-      player.y = 0; player.vy = 0;
-      say('你坐回自己的位置。桌面上还留着昨天画的网线图。', 3800);
-    } else {
-      say('你站起来了。', 1800);
+  function toggleSit(x, z, yaw, msg) {
+    if (sitting) { doLeaveSeat(); return; }
+    if (transitioning || x === undefined || z === undefined) return;
+    sitReturn = { x: player.pos.x, z: player.pos.z };
+    sitting = true;
+    player.vx = 0; player.vz = 0; player.hSpeed = 0;
+    player.y = 0; player.vy = 0; player.onGround = true;
+    player.roll = 0; player.landDip = 0; player.landVel = 0;
+    player.runBlend = 0; player.running = false; player.bobY = 0; player.bobAmp = 0;
+    player.crouched = false; player.crouch = 0;
+    player.pos.set(x, 0, z);
+    player.yaw = (yaw === undefined ? 0 : yaw);
+    player.pitch = -0.04;
+    if (hintbarEl) {
+      if (hintbarOrigHTML === null) hintbarOrigHTML = hintbarEl.innerHTML;
+      hintbarEl.textContent = SIT_HINTBAR_TEXT;
     }
+    let sitMsg = msg || '你坐下了。按 ESC 离开座位。';
+    if (sitMsg.indexOf('ESC') < 0) sitMsg += '<br>按 <em>ESC</em> 或 E 离开座位。';
+    say(sitMsg, 3600);
+    updateHeight(0.016);
+    player.gVis = player.g;
     Sfx.ui();
   }
 
+  function doLeaveSeat() {
+    if (!sitting) return;
+    sitting = false;
+    if (sitReturn) { player.pos.x = sitReturn.x; player.pos.z = sitReturn.z; }
+    resolve(player.pos);
+    player.vx = 0; player.vz = 0; player.vy = 0; player.y = 0; player.hSpeed = 0;
+    player.onGround = true; player.crouched = false; player.crouch = 0;
+    player.roll = 0; player.bobY = 0; player.bobAmp = 0;
+    if (hintbarEl && hintbarOrigHTML !== null) hintbarEl.innerHTML = hintbarOrigHTML;
+    updateHeight(0.016);
+    player.gVis = player.g;
+    say('你离开了座位。', 1800);
+    Sfx.ui();
+  }
+
+  function leaveSeat() { if (!sitting) return; toggleSit(); }
+
+  function clearSitSilent() {
+    sitting = false;
+    if (hintbarEl && hintbarOrigHTML !== null) hintbarEl.innerHTML = hintbarOrigHTML;
+  }
+
   function tryJump() {
-    if (mode !== 'playing' || sitting || transitioning) return;
-    if (player.y > 0.001) return;
-    player.vy = 5.2;
+    if (mode !== 'playing' || sitting || transitioning || scareLock > 0) return;
+    if (!player.onGround || player.jumpCd > 0) return;
+    player.vy = 4.3;
     player.y = 0.001;
+    player.onGround = false;
+    player.jumpCd = 0.2;
+    player.airMaxSpd = Math.max(RUN, Math.hypot(player.vx, player.vz));
+    if (Sfx.jump) Sfx.jump();
   }
   function toggleCrouch() {
     if (mode !== 'playing' || sitting || transitioning) return;
     player.crouched = !player.crouched;
     Sfx.step(false, true);
+  }
+  function resetMotionForCutscene() {
+    player.vx = 0; player.vz = 0; player.y = 0; player.vy = 0;
+    player.onGround = true; player.crouched = false; player.crouch = 0;
+    player.roll = 0; player.landDip = 0; player.landVel = 0;
+    player.runBlend = 0; player.hSpeed = 0; player.running = false;
+    player.bobY = 0; player.bobAmp = 0; player.gVis = player.g;
   }
 
   // 卡住了按 R：回到本层入口
@@ -965,10 +1126,13 @@
     const sp = world.spawn;
     if (!sp) return;
     transitioning = true;
+    player.vx = player.vz = 0; player.vy = 0; player.y = 0;
     ui.fade.classList.add('on');
     setTimeout(() => {
-      sitting = false; player.y = 0; player.vy = 0;
+      clearSitSilent(); player.y = 0; player.vy = 0; player.vx = 0; player.vz = 0;
+      player.hSpeed = 0; player.onGround = true; player.crouched = false;
       player.g = (world.current - 1) * 3.4;
+      player.gVis = player.g;
       player.pos.set(sp.x, 0, sp.z);
       player.yaw = sp.yaw || 0;
       player.pitch = sp.pitch || 0;
@@ -1487,7 +1651,7 @@
     }
   }
   function openPhone() {
-    if (state.phone <= 0) { say('你的手机还在朱捷老师的手机箱里。', 2800); return; }
+    if (state.phone <= 0) { say('你的手机还在朱捷老师的手机箱里。', 2800); refreshSlotSel(); return; }
     phOpen = true;
     mode = 'phone';
     phState = state.phoneUnlocked ? 'home' : 'off';
@@ -1495,11 +1659,13 @@
     renderPhone();
     phRoot.classList.remove('hidden');
     document.exitPointerLock();
+    refreshSlotSel();
   }
   function closePhone() {
     phOpen = false;
     phRoot.classList.add('hidden');
     if (mode === 'phone') { mode = 'playing'; if (!isTouch) canvas.requestPointerLock(); }
+    refreshSlotSel();
   }
 
   /* ---------------- iPad（锁屏通知中心 / 粉色主屏 / 微信 / 画板 / 消消乐 / 羊了个羊） ---------------- */
@@ -1543,9 +1709,10 @@
   function takeIPad() {
     if (state.ipad > 0) return;
     state.ipad = 1;
+    updateInv();
     Sfx.pickup();
-    say('拿起桌上的 iPad。粉色的壳，还留着体温。<br>按 <em>I</em> 使用 —— 锁屏要密码，速写本上好像写过。', 6200);
-    addHint('ipad_have', 'iPad 到手：按 <b>I</b> 使用（锁屏密码在速写本上）');
+    say('拿起桌上的 iPad。粉色的壳，还留着体温。<br>按 <em>I</em> 或 <em>6</em> 随时使用 —— 锁屏密码 0000（速写本上有）。', 6200);
+    addHint('ipad_have', 'iPad 到手：按 <b>I</b> 或 <b>6</b> 使用（锁屏密码 0000 / 速写本上有）');
   }
 
   function injectIPadStyle() {
@@ -2511,7 +2678,8 @@
 
   function openIPad() {
     if (state.ipad <= 0) {
-      say(state.ipadReady ? 'iPad 就在你 316 的电脑桌上。' : '你的 iPad 还在老张那里。', 2800);
+      say(state.ipadReady ? '老张还你的 iPad 就在 316 你的工位桌上（粉色壳），靠近按 E 触发归还。' : '你的 iPad 还在老张那里（送纸支线完成后会还给你）。', 3200);
+      refreshSlotSel();
       return;
     }
     ipOpen = true;
@@ -2524,6 +2692,7 @@
     if (ipRoot) ipRoot.classList.remove('hidden');
     renderIPad();
     if (document.pointerLockElement) document.exitPointerLock();
+    refreshSlotSel();
   }
   function closeIPad() {
     ipToken++;
@@ -2533,6 +2702,7 @@
       mode = 'playing';
       if (!isTouch) { try { canvas.requestPointerLock(); } catch (e) { } }
     }
+    refreshSlotSel();
   }
 
   /* ---------------- 电脑登录（水产 root0000 = 速写本第一页；老张 316316 = 咖啡换的） ---------------- */
@@ -2720,14 +2890,14 @@
               Sfx.sign();
               say('“滴 ——” 刷卡器变绿。', 2200);
               setObjective('在主控台找大门钥匙');
-              setTimeout(() => world.doors.toggle(D.lab4), 300);
+              setTimeout(() => { if (D.lab4 && !D.lab4.open) world.toggleDoor(D.lab4); }, 300);
             } else {
               Sfx.locked();
               say('读卡器红灯。<br>得弄一张教师门禁卡 —— 二楼教师食堂的打饭窗口也许有。', 4200);
             }
             return;
           }
-          world.doors.toggle(D.lab4);
+          world.toggleDoor(D.lab4);
         };
       }
     }
@@ -2816,22 +2986,30 @@
       }
       return;
     }
+    if (mode === 'playing' && !e.repeat) {
+      const dm = /^(?:Digit|Numpad)([1-6])$/.exec(e.code || '');
+      if (dm) { e.preventDefault(); useHotbarItem(['flashlight','fuse','card','key','phone','ipad'][+dm[1]-1]); return; }
+    }
     const k = e.key.toLowerCase();
-    if (e.repeat && (k === 'e' || k === 'f' || k === 't' || k === 'i' || k === 'c' || e.code === 'Space')) return;
+    if (e.repeat && (k === 'e' || k === 'f' || k === 't' || k === 'i' || k === 'g' || k === 'c' || e.code === 'Space')) return;
     if (k === 'w' || k === 'arrowup') keys.w = true;
     if (k === 's' || k === 'arrowdown') keys.s = true;
     if (k === 'a' || k === 'arrowleft') keys.a = true;
     if (k === 'd' || k === 'arrowright') keys.d = true;
     if (e.key === 'Shift') keys.shift = true;
     if (k === 'c' && mode === 'playing') toggleCrouch();
+    if (e.code === 'ControlLeft' && mode === 'playing' && !e.repeat && !e.metaKey && !e.altKey) { e.preventDefault(); toggleCrouch(); }
     if (k === 'e' && mode === 'playing') doInteract();
     if (k === 'f' && mode === 'playing') toggleFlash();
     if (k === 't' && mode === 'playing') openPhone();
     if (k === 'i' && mode === 'playing') openIPad();
+    if (k === 'g' && mode === 'playing') drinkMonster();
     if (e.code === 'Space') { e.preventDefault(); tryJump(); }
     if (k === 'r' && mode === 'playing') respawn();
     if (e.key === 'Escape') {
       if (kpOpen) { closeKeypad(); return; }
+      if (mode === 'playing' && sitting) { e.preventDefault(); leaveSeat(); return; }
+      if (mode === 'paused' && sitting) leaveSeat();
       if (mode === 'playing') pauseGame();
       else if (mode === 'paused') resumeGame();
     }
@@ -2869,6 +3047,7 @@
 
   /* ---------------- 触屏：右侧滑动看，左侧摇杆走 ---------------- */
   const touchMove = { x: 0, y: 0 };
+  let touchRun = false, resetTouchState = null, tbCrouchBtn = null;
   let lookId = null, lx = 0, ly = 0;
   canvas.addEventListener('pointerdown', e => {
     if (!isTouch || mode !== 'playing' || e.pointerType === 'mouse') return;
@@ -2894,10 +3073,12 @@
       e: document.getElementById('tbE'),
       f: document.getElementById('tbF'),
       p: document.getElementById('tbP'),
-      j: document.getElementById('tbJump')
+      j: document.getElementById('tbJump'),
+      run: document.getElementById('tbRun'),
+      crouch: document.getElementById('tbCrouch')
     };
     if (!ui2.stick) return;
-    let sid = null;
+    let sid = null, runPid = null;
     function put(e) {
       const r = ui2.stick.getBoundingClientRect();
       let dx = e.clientX - (r.left + r.width / 2);
@@ -2932,6 +3113,35 @@
     tap(ui2.f, () => toggleFlash());
     tap(ui2.p, () => openPhone());
     tap(ui2.j, () => tryJump());
+    tap(ui2.crouch, () => toggleCrouch());
+    tbCrouchBtn = ui2.crouch;
+
+    const endRun = e => {
+      if (e && runPid !== null && e.pointerId !== runPid) return;
+      runPid = null; touchRun = false;
+      if (ui2.run) ui2.run.classList.remove('on');
+    };
+    if (ui2.run) {
+      ui2.run.addEventListener('pointerdown', e => {
+        e.preventDefault(); e.stopPropagation();
+        if (mode !== 'playing' || (runPid !== null && runPid !== e.pointerId)) return;
+        runPid = e.pointerId; touchRun = true;
+        ui2.run.classList.add('on');
+        try { ui2.run.setPointerCapture(e.pointerId); } catch (err) { }
+      });
+      ui2.run.addEventListener('pointerup', endRun);
+      ui2.run.addEventListener('pointercancel', endRun);
+      ui2.run.addEventListener('lostpointercapture', endRun);
+    }
+    window.addEventListener('pointerup', endRun);
+    window.addEventListener('pointercancel', endRun);
+
+    resetTouchState = function () {
+      sid = null; runPid = null;
+      touchMove.x = 0; touchMove.y = 0; touchRun = false;
+      ui2.knob.style.transform = 'translate(-50%,-50%)';
+      if (ui2.run) ui2.run.classList.remove('on');
+    };
 
     // 手机上点右上角楼层标签 = 暂停
     const ft = document.getElementById('floorTag');
@@ -2940,10 +3150,17 @@
     window.__touchUI = ui2.root;
   })();
 
+  window.addEventListener('blur', () => {
+    keys.w = keys.a = keys.s = keys.d = keys.shift = false;
+    touchMove.x = 0; touchMove.y = 0; touchRun = false;
+    if (resetTouchState) resetTouchState();
+  });
+
   function toggleFlash() {
     if (state.flashlight <= 0) { say('太黑了，什么也看不见。', 1800); return; }
     flashOn = !flashOn;
     Sfx.ui();
+    refreshSlotSel();
   }
 
   /* ---------------- 碰撞 ---------------- */
@@ -3013,6 +3230,46 @@
     return best;
   }
 
+  // 相机到目标点的 XZ 线段若“完全穿过”某堵墙再出来才到终点，则视为隔墙
+  function occludedByWall(pt) {
+    const cols = world.colliders;
+    if (!cols || !cols.length) return false;
+    const cx = camera.position.x, cz = camera.position.z;
+    const dx = pt.x - cx, dz = pt.z - cz;
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (!c.wall || c.off) continue;
+      let tEnter = -Infinity, tExit = Infinity;
+      if (Math.abs(dx) < 1e-8) {
+        if (cx < c.minX || cx > c.maxX) continue;
+      } else {
+        const tx1 = (c.minX - cx) / dx, tx2 = (c.maxX - cx) / dx;
+        tEnter = Math.max(tEnter, Math.min(tx1, tx2));
+        tExit = Math.min(tExit, Math.max(tx1, tx2));
+      }
+      if (Math.abs(dz) < 1e-8) {
+        if (cz < c.minZ || cz > c.maxZ) continue;
+      } else {
+        const tz1 = (c.minZ - cz) / dz, tz2 = (c.maxZ - cz) / dz;
+        tEnter = Math.max(tEnter, Math.min(tz1, tz2));
+        tExit = Math.min(tExit, Math.max(tz1, tz2));
+      }
+      if (tExit <= tEnter) continue;
+      const startT = Math.max(0, tEnter), endT = Math.min(1, tExit);
+      if (startT > 0.015 && endT < 0.985 && (endT - startT) > 0.02) return true;
+    }
+    return false;
+  }
+
+  function recOfHit(obj) {
+    let o = obj;
+    while (o && !(o.userData && o.userData.__rec)) o = o.parent;
+    return o && o.userData ? o.userData.__rec : null;
+  }
+
+  const aimSeen = new Set();
+  const aimTmpV = new THREE.Vector3(), aimTmpV2 = new THREE.Vector3();
+
   function updateAim() {
     const list = [];
     for (const r of world.interacts) {
@@ -3020,15 +3277,33 @@
       if (!r.obj.parent) continue;
       list.push(r.obj);
     }
+    camera.updateMatrixWorld();
     ray.setFromCamera(center, camera);
     const hits = ray.intersectObjects(list, true);
     let rec = null;
-    if (hits.length) {
-      let o = hits[0].object;
-      while (o && !o.userData.__rec) o = o.parent;
-      if (o) rec = o.userData.__rec;
+    aimSeen.clear();
+    for (let i = 0; i < hits.length; i++) {
+      const h = hits[i];
+      const r = recOfHit(h.object);
+      if (!r || aimSeen.has(r)) continue;
+      aimSeen.add(r);
+      if (r.taken || r.hidden || !r.obj.parent) continue;
+      if (h.distance > (r.range || 2.8) + 0.12) continue;
+      if (occludedByWall(h.point)) continue;
+      rec = r;
+      break;
     }
-    if (!rec) rec = pickFallback();
+    if (!rec) {
+      const fr = pickFallback();
+      if (fr && !fr.taken && !fr.hidden && fr.obj.parent) {
+        const fp = (typeof fr.focus === 'function') ? fr.focus() : fr.focus;
+        if (fp && fp.isVector3) aimTmpV.copy(fp);
+        else fr.obj.getWorldPosition(aimTmpV);
+        camera.getWorldPosition(aimTmpV2);
+        const d = Math.hypot(aimTmpV.x - aimTmpV2.x, aimTmpV.y - aimTmpV2.y, aimTmpV.z - aimTmpV2.z);
+        if (d <= (fr.range || 2.8) + 0.12 && !occludedByWall(aimTmpV)) rec = fr;
+      }
+    }
     curTarget = rec;
     updatePrompt();
   }
@@ -3051,7 +3326,7 @@
 
   function doInteract() {
     if (mode !== 'playing') return;
-    if (!curTarget) return;
+    if (!curTarget) { if (sitting) leaveSeat(); return; }
     const rec = curTarget;
     curTarget = null;
     try { rec.use(); } catch (e) { console.error(e); say('USE_ERR: ' + (e && e.message) + ' @' + (e && e.stack ? e.stack.split('\n')[1] : ''), 9000); }
@@ -3063,7 +3338,17 @@
   let rafPrev = 0;
 
   /* ---------------- 高度：楼梯井内按台阶走，平层贴地 ---------------- */
-  function updateHeight() {
+  let lastFloorTagCur = -1;
+  function syncFloorTag() {
+    if (!world) return;
+    const cur = world.current;
+    if (cur !== lastFloorTagCur) {
+      lastFloorTagCur = cur;
+      if (ui.floorTag) ui.floorTag.textContent = FLOOR_LABEL[cur] || (cur + 'F');
+    }
+  }
+  function updateHeight(dt) {
+    syncFloorTag();
     const H = 3.4;
     const sg = world.stairGround(player.pos.x, player.pos.z, player.g);
     if (sg !== null) {
@@ -3079,114 +3364,235 @@
         if (ui.floorTag) ui.floorTag.textContent = FLOOR_LABEL[nf] || (nf + 'F');
       }
     }
+    if (dt > 0) {
+      if (Math.abs(player.g - player.gVis) > 0.5) player.gVis = player.g;
+      else player.gVis += (player.g - player.gVis) * (1 - Math.exp(-dt * 16));
+    } else {
+      player.gVis = player.g;
+    }
+  }
+
+  function moveTowards(cur, target, maxDelta) {
+    const d = target - cur;
+    if (Math.abs(d) <= maxDelta) return target;
+    return cur + (d > 0 ? 1 : -1) * maxDelta;
   }
 
   function updatePlayer(dt) {
     if (transitioning) return;
-    if (sitting) { keys.w = keys.a = keys.s = keys.d = false; keys.shift = false; }
-    if (scareLock > 0) { keys.w = keys.a = keys.s = keys.d = false; keys.shift = false; }
+    player.jumpCd = Math.max(0, player.jumpCd - dt);
+    drinkCd = Math.max(0, drinkCd - dt);
 
-    // 跳跃 + 落地冲击（参考 Escape the Backrooms：落地镜头下沉回弹）
-    if (player.y > 0 || player.vy !== 0) {
-      player.vy -= 12.5 * dt;
+    // 跳跃 + 重力（跳高约 0.51m，配合纯 2D 碰撞防穿门楣）
+    if (!player.onGround || player.vy > 0 || player.y > 0) {
+      player.vy -= GRAV * dt;
       player.y += player.vy * dt;
-      if (player.y <= 0) {
-        const impact = -player.vy;
-        player.y = 0; player.vy = 0;
-        if (impact > 3.2) {
-          player.landDip = Math.min(0.15, 0.03 + (impact - 3.2) * 0.05);
-          shakeAmp = Math.max(shakeAmp, Math.min(0.045, (impact - 3.2) * 0.015));
-          Sfx.step(false, true);
-        }
-      }
     }
-    player.landDip *= Math.pow(0.002, dt);
+    if (player.y <= 0) {
+      if (!player.onGround && player.vy < 0) {
+        const impact = -player.vy;
+        player.y = 0; player.vy = 0; player.onGround = true; player.jumpCd = 0.15;
+        if (impact > 2.2) {
+          player.landVel += Math.min(2.6, impact * 0.62);
+          shakeAmp = Math.max(shakeAmp, Math.min(0.026, (impact - 2.2) * 0.01));
+          if (Sfx.land) Sfx.land(impact);
+        }
+      } else {
+        player.y = 0;
+        if (player.vy < 0) player.vy = 0;
+        player.onGround = true;
+      }
+    } else {
+      player.onGround = false;
+    }
+    if (player.y > 0.75) { player.y = 0.75; if (player.vy > 0) player.vy = 0; }
 
-    // 蹲伏过渡（EtB 式开关，C 键切换）
-    player.crouch += ((player.crouched ? 1 : 0) - player.crouch) * Math.min(1, dt * 9);
+    // 落地镜头欠阻尼弹簧（向下为正）
+    const landAcc = -190 * player.landDip - 20 * player.landVel;
+    player.landVel += landAcc * dt;
+    player.landDip += player.landVel * dt;
+    if (player.landDip > 0.13) { player.landDip = 0.13; if (player.landVel > 0) player.landVel = 0; }
+    else if (player.landDip < -0.02) { player.landDip = -0.02; if (player.landVel < 0) player.landVel = 0; }
 
-    let f = (keys.w ? 1 : 0) - (keys.s ? 1 : 0);
-    let s = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
-    if (Math.abs(touchMove.y) > 0.12) f += -touchMove.y;
-    if (Math.abs(touchMove.x) > 0.12) s += touchMove.x;
-    f = Math.max(-1, Math.min(1, f));
-    s = Math.max(-1, Math.min(1, s));
-    const wantsMove = !!(f || s);
+    // 蹲伏过渡（C / Ctrl 开关，指数平滑）
+    player.crouch += ((player.crouched ? 1 : 0) - player.crouch) * (1 - Math.exp(-dt * 8));
 
-    // 体力：奔跑耗体力，耗尽强制走路并喘（EtB stamina）
-    let run = keys.shift && wantsMove && !player.crouched && !player.exhausted && player.stamina > 4;
-    if (run) {
-      player.stamina = Math.max(0, player.stamina - 17 * dt);
-      player.stamRegen = 0.9;
-      if (player.stamina <= 0.01) player.exhausted = true;
+    // 输入向量（保留全局 keys，只在局部锁输入）
+    const lockedInput = sitting || scareLock > 0;
+    let f = lockedInput ? 0 : ((keys.w ? 1 : 0) - (keys.s ? 1 : 0) - touchMove.y);
+    let s = lockedInput ? 0 : ((keys.d ? 1 : 0) - (keys.a ? 1 : 0) + touchMove.x);
+    let mag = 0;
+    const rawLen = Math.hypot(f, s);
+    if (!lockedInput && rawLen >= 0.12) {
+      mag = Math.min(1, rawLen);
+      f = f / rawLen;
+      s = s / rawLen;
+    } else {
+      f = 0; s = 0;
+    }
+    const wantsMove = mag > 0.01;
+
+    // 体力：奔跑耗体力，耗尽强制走路并喘（stamina 归零真正力竭）
+    const shiftHeld = !lockedInput && !!(keys.shift || touchRun || Math.hypot(touchMove.x, touchMove.y) > 0.88);
+    const wantRun = shiftHeld && wantsMove && player.crouch < 0.35 && !player.exhausted && player.stamina > 0;
+    if (wantRun) {
+      player.stamina = Math.max(0, player.stamina - 20 * dt);
+      player.stamRegen = 1.0;
+      if (player.stamina <= 0.001) { player.stamina = 0; player.exhausted = true; }
     } else {
       player.stamRegen -= dt;
-      if (player.stamRegen <= 0) player.stamina = Math.min(100, player.stamina + 13 * dt);
-      if (player.exhausted && player.stamina > 30) player.exhausted = false;
+      if (player.stamRegen <= 0) player.stamina = Math.min(100, player.stamina + (wantsMove ? 15 : 18) * dt);
+      if (player.exhausted && player.stamina >= 28) player.exhausted = false;
     }
     if (player.exhausted && wantsMove) {
       player.breathT -= dt;
-      if (player.breathT <= 0) { player.breathT = 1.5; Sfx.breathe(); }
+      if (player.breathT <= 0) { player.breathT = 1.4; Sfx.breathe(); }
+    } else if (!player.exhausted && player.breathT > 0.6) {
+      player.breathT = 0.6;
     }
-    player.running = run;
-    const speed = player.crouched ? 1.45 : (run ? 4.9 : 2.65);
-    let moving = false;
-    if (f || s) {
-      const len = Math.hypot(f, s);
-      f /= len; s /= len;
-      const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
-      const dx = (-sy * f + cy * s) * speed * dt;
-      const dz = (-cy * f - sy * s) * speed * dt;
-      const px0 = player.pos.x, pz0 = player.pos.z;
-      player.pos.x += dx;
-      player.pos.z += dz;
+    if (wantRun && player.stamina < 25) {
+      player.hbT -= dt;
+      if (player.hbT <= 0) { player.hbT = 2.6; Sfx.heartbeat(); }
+    } else {
+      player.hbT = 0.8;
+    }
+    player.runBlend += ((wantRun ? 1 : 0) - player.runBlend) * (1 - Math.exp(-dt * 8));
+
+    // 目标速度与水平惯性（moveTowards 线性逼近）
+    const cw = player.onGround ? player.crouch : player.crouch * 0.5;
+    let targetSpd = (WALK + (RUN - WALK) * (wantRun ? 1 : 0));
+    targetSpd = targetSpd * (1 - cw) + CROUCH_SPD * cw;
+    targetSpd *= mag;
+    const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
+    const tvx = (-sy * f + cy * s) * targetSpd;
+    const tvz = (-cy * f - sy * s) * targetSpd;
+
+    if (player.onGround) {
+      const curSpd = Math.hypot(player.vx, player.vz);
+      let rate = ACCEL;
+      if (curSpd > 0.05 && targetSpd > 0.05 &&
+          (player.vx * tvx + player.vz * tvz) / (curSpd * targetSpd) < -0.3) {
+        rate = TURN_ACCEL;
+      } else if (!wantsMove || targetSpd < curSpd - 0.05) {
+        rate = DECEL;
+      }
+      player.vx = moveTowards(player.vx, tvx, rate * dt);
+      player.vz = moveTowards(player.vz, tvz, rate * dt);
+    } else if (wantsMove) {
+      player.vx = moveTowards(player.vx, tvx, AIR_ACCEL * dt);
+      player.vz = moveTowards(player.vz, tvz, AIR_ACCEL * dt);
+    }
+    if (!player.onGround) {
+      const sp = Math.hypot(player.vx, player.vz);
+      const cap = Math.max(player.airMaxSpd || RUN, RUN);
+      if (sp > cap && sp > 1e-5) { player.vx *= cap / sp; player.vz *= cap / sp; }
+    }
+
+    // 位移、碰撞与跨梯防瞬移（上跨 >0.45 或下跨 <-0.55 回退本帧位移）
+    const px0 = player.pos.x, pz0 = player.pos.z;
+    let blkX = true, blkZ = true;
+    if (!sitting) {
+      const wantDx = player.vx * dt, wantDz = player.vz * dt;
+      player.pos.x += wantDx;
+      player.pos.z += wantDz;
       resolve(player.pos);
-      // 台阶太高（比如横着跨到另一跑楼梯）就退回，别瞬移上去
-      const sgTry = world.stairGround(player.pos.x, player.pos.z, player.g);
-      if (sgTry !== null && sgTry - player.g > 0.45) {
+      const sgTry = world.stairGround ? world.stairGround(player.pos.x, player.pos.z, player.g) : null;
+      if (sgTry !== null && (sgTry - player.g > 0.45 || sgTry - player.g < -0.55)) {
         player.pos.x = px0;
         player.pos.z = pz0;
         resolve(player.pos);
       }
-      updateHeight();
-      moving = true;
+      // 边界（世界已经扩到 x -49.4 ~ 24.4，别再卡在老的 ±19）
+      player.pos.x = Math.max(-49.2, Math.min(24.0, player.pos.x));
+      player.pos.z = Math.max(-15, Math.min(15.6, player.pos.z));
 
-      player.stepAcc += Math.hypot(dx, dz);
-      const stride = run ? 2.3 : (player.crouched ? 1.1 : 1.75);
-      if (player.stepAcc > stride) {
-        player.stepAcc = 0;
-        Sfx.step(run, player.crouch > 0.5);
+      const actDx = player.pos.x - px0, actDz = player.pos.z - pz0;
+      blkX = Math.abs(wantDx) <= 1e-5; blkZ = Math.abs(wantDz) <= 1e-5;
+      if (!blkX && (Math.sign(actDx) !== Math.sign(wantDx) || Math.abs(actDx) < Math.abs(wantDx) * 0.35)) {
+        player.vx = 0; blkX = true;
+      }
+      if (!blkZ && (Math.sign(actDz) !== Math.sign(wantDz) || Math.abs(actDz) < Math.abs(wantDz) * 0.35)) {
+        player.vz = 0; blkZ = true;
+      }
+    } else {
+      player.vx = 0; player.vz = 0;
+    }
+
+    updateHeight(dt);
+    if (!sitting) resolve(player.pos);
+
+    const movedRaw = Math.hypot(player.pos.x - px0, player.pos.z - pz0);
+    const movedDist = (movedRaw < 0.0005 || (blkX && blkZ)) ? 0 : movedRaw;
+    player.hSpeed = Math.min(8, movedDist / Math.max(dt, 1e-4));
+    player.running = wantRun && player.hSpeed > 2.9;
+
+    // 脚步声与 bob 相位：只按碰撞后的真实位移推进
+    const stride = (1.08 + (1.48 - 1.08) * player.runBlend) * (1 - player.crouch) + 0.85 * player.crouch;
+    if (player.onGround) {
+      player.bob += movedDist * Math.PI / stride;
+      player.stepAcc += movedDist;
+      if (player.stepAcc >= stride) {
+        player.stepAcc -= stride;
+        const isRunGait = player.runBlend > 0.5 && player.hSpeed > 3.0;
+        const sgStep = world.stairGround ? world.stairGround(player.pos.x, player.pos.z, player.g) : null;
+        Sfx.step(isRunGait, player.crouch > 0.5, sgStep !== null ? 'concrete' : undefined);
       }
     }
-    // 呼吸 / 走动起伏
-    const targetBob = moving ? (run ? 15 : (player.crouched ? 6.5 : 9.5)) : 1.2;
-    player.bob += dt * targetBob;
-    const amp = moving ? (run ? 0.055 : (player.crouched ? 0.02 : 0.034)) : 0.008;
-    player.bobY += (Math.sin(player.bob) * amp - player.bobY) * Math.min(1, dt * 14);
+
+    // bob 幅度 / 呼吸静止浮动
+    const spdK = Math.min(1.15, player.hSpeed / 2.6);
+    let ampY = 0.020 + (0.040 - 0.020) * player.runBlend;
+    ampY = (ampY * (1 - player.crouch) + 0.011 * player.crouch) * spdK;
+    const activeTarget = (player.onGround && (movedDist > 0 || player.hSpeed > 0.2)) ? 1 : 0;
+    player.bobAmp += (activeTarget - player.bobAmp) * (1 - Math.exp(-dt * 10));
+    const activeK = player.bobAmp;
+    const nowSec = performance.now() / 1000;
+    const bobYTarget = sitting ? 0 : (-Math.abs(Math.sin(player.bob)) * ampY * activeK + Math.sin(nowSec * 1.7) * 0.0025 * (1 - activeK));
+    player.bobY += (bobYTarget - player.bobY) * (1 - Math.exp(-dt * 14));
+
+    // 镜头 roll（pitch 不加 bob，保护 VRM 第一人称低头计算）
+    const latVel = player.vx * cy - player.vz * sy;
+    const strafeRoll = Math.max(-0.011, Math.min(0.011, -latVel * 0.004));
+    let rollAmp = 0.0035 + (0.0085 - 0.0035) * player.runBlend;
+    rollAmp = rollAmp * (1 - player.crouch) + 0.0018 * player.crouch;
+    const wantRoll = strafeRoll + Math.sin(player.bob) * rollAmp * activeK;
+    player.roll += (wantRoll - player.roll) * (1 - Math.exp(-dt * 10));
 
     // 体力条
     ui.stam.classList.toggle('on', player.stamina < 99);
     ui.stam.classList.toggle('low', player.stamina < 28 || player.exhausted);
     ui.stam.firstElementChild.style.width = player.stamina + '%';
-
-    // 边界（世界已经扩到 x -49.4 ~ 24.4，别再卡在老的 ±19）
-    player.pos.x = Math.max(-49.2, Math.min(24.0, player.pos.x));
-    player.pos.z = Math.max(-15, Math.min(15.6, player.pos.z));
+    if (tbCrouchBtn) tbCrouchBtn.classList.toggle('on', player.crouched);
 
     // 相机
     shakeAmp *= Math.pow(0.0016, dt);
     const sh = shakeAmp;
-    const eyeH = (sitting ? (standEyeH() - 0.36) : standEyeH()) - player.crouch * 0.44;
+    const eyeH = curEyeH();
+    let drinkPitch = 0, drinkRoll = 0;
+    if (drinkAnimT >= 0) {
+      drinkAnimT += dt;
+      const dp = drinkAnimT / 0.85;
+      if (dp >= 1) drinkAnimT = -1;
+      else {
+        const ds = Math.sin(dp * Math.PI);
+        drinkPitch = ds * 0.09;
+        drinkRoll = ds * 0.035;
+      }
+    }
     camera.position.set(
-      player.pos.x + (Math.random() - 0.5) * sh,
-      eyeH + player.g + player.y + player.bobY - player.landDip + (Math.random() - 0.5) * sh,
-      player.pos.z + (Math.random() - 0.5) * sh
+      player.pos.x + (sitting ? 0 : (Math.random() - 0.5) * sh),
+      player.gVis + player.y + eyeH + player.bobY - player.landDip + (sitting ? 0 : (Math.random() - 0.5) * sh),
+      player.pos.z + (sitting ? 0 : (Math.random() - 0.5) * sh)
     );
-    camera.rotation.set(player.pitch, player.yaw, Math.sin(player.bob * 0.5) * (run ? 0.014 : 0.006));
-    // 奔跑 FOV 外扩（EtB 冲刺感）
-    const wantFov = 68 + (run ? 6 : 0);
-    if (Math.abs(camera.fov - wantFov) > 0.02) {
-      camera.fov += (wantFov - camera.fov) * Math.min(1, dt * 7);
+    camera.rotation.set(player.pitch + drinkPitch, player.yaw, player.roll + drinkRoll);
+
+    // 奔跑 FOV 平滑外扩
+    const fovRunK = player.runBlend * Math.max(0, Math.min(1, (player.hSpeed - 2.6) / 2.2)) * (player.exhausted ? 0 : 1);
+    const wantFov = BASE_FOV + 4.5 * fovRunK;
+    player.fov += (wantFov - player.fov) * (1 - Math.exp(-dt * 6));
+    if (Math.abs(wantFov - player.fov) < 0.01) player.fov = wantFov;
+    if (Math.abs(camera.fov - player.fov) > 0.005 || (player.fov === wantFov && camera.fov !== wantFov)) {
+      camera.fov = player.fov;
       camera.updateProjectionMatrix();
     }
 
@@ -3195,6 +3601,7 @@
     flashLevel += (want - flashLevel) * Math.min(1, dt * 14);
     flashlight.intensity = flashLevel + (flashLevel > 0.1 ? (Math.random() - 0.5) * 0.06 : 0);
     flashlight.castShadow = flashLevel > 0.03;   // 关灯时跳过整个阴影渲染 pass
+    refreshSlotSel();
   }
 
   function updateDoors(dt) {
@@ -3215,7 +3622,10 @@
       } else {
         d.leaf.rotation.y = d.anim.from + (d.anim.to - d.anim.from) * e;
       }
-      if (k >= 1) d.anim = null;
+      if (k >= 1) {
+        d.anim = null;
+        if (!d.open && d.col) d.col.off = false;
+      }
     }
   }
 
@@ -3332,7 +3742,8 @@
     if (mode !== 'playing' || !state.ipadReady || state.ipad > 0 || ipadCs) return;
     const zw = (world.walkabouts || []).find(function (w) { return w.key === 'zhang'; });
     if (!zw) return;
-    if (sitting) sitting = false;
+    if (sitting) clearSitSilent();
+    resetMotionForCutscene();
     mode = 'cutscene';
     curTarget = null;
     updatePrompt();
@@ -3398,6 +3809,7 @@
       if (t > 4.0 && state.ipadReady) {
         state.ipadReady = false;
         world.hideRewardIPad();
+        if (state.ipad <= 0) { state.ipad = 1; updateInv(); }
       }
       if (t >= 9.4) {
         cs.stage = 2; cs.idx = 0;
@@ -3418,14 +3830,15 @@
         cs.zw.state = 'idle'; cs.zw.t = 45;
         if (state.zhangToilet === 'returning') state.zhangToilet = 'done';
         state.ipad = 1; state.ipadReady = false; state.ipadCutsceneDone = true;
-        addHint('ipad_have', 'iPad 到手：按 <b>I</b> 使用（锁屏密码在速写本上）');
+        updateInv();
+        addHint('ipad_have', 'iPad 到手：按 <b>I</b> 或 <b>6</b> 使用（锁屏密码 0000 / 速写本上有）');
         player.yaw = Math.PI; player.pitch = -0.10;
         camera.position.copy(cs.camTo);
         ipadCs = null;
         mode = 'playing';
         ui.hud.classList.remove('gone');
         ui.cross.style.opacity = '';
-        say('老张回自己工位去了。iPad 已经在你身上 —— 按 <em>I</em> 随时拿出来（锁屏密码在速写本上）。', 5600);
+        say('老张回自己工位去了。iPad 已经在你身上 —— 按 <em>I</em> 或数字键 <em>6</em> 随时拿出来（锁屏密码 0000 / 速写本上有）。', 5600);
         return;
       }
     }
@@ -3436,9 +3849,9 @@
   /* ---------------- 蹲坑序列：进隔间蹲下方便 → 冲水 → 起身退出 ---------------- */
   let tcs = null;
   const tcsTmpV = new THREE.Vector3();
-  function useToilet(idx, obj, door) {
+  function useToilet(idx, obj, door, roomKey) {
     if (mode !== 'playing' || tcs || ipadCs) return;
-    if (idx === 1 && (state.zhangToilet === 'going' || state.zhangToilet === 'waiting' ||
+    if (roomKey === 'wc3a' && idx === 1 && (state.zhangToilet === 'going' || state.zhangToilet === 'waiting' ||
         state.zhangToilet === 'needPaper' || state.zhangToilet === 'given')) {
       Sfx.locked();
       say('你刚要进去，隔间里传出老张的声音：<br>「有人！！……纸！帮我拿纸！」', 4600);
@@ -3449,7 +3862,8 @@
       say('你先推开了 ' + (idx + 1) + ' 号隔间的门。', 2200);
       return;
     }
-    if (sitting) sitting = false;
+    if (sitting) clearSitSilent();
+    resetMotionForCutscene();
     const wp = obj.getWorldPosition(new THREE.Vector3());
     const dir = tcsTmpV.set(player.pos.x - wp.x, 0, player.pos.z - wp.z);
     if (dir.lengthSq() < 1e-4) dir.set(1, 0, 0);
@@ -3466,7 +3880,7 @@
       yawTo: Math.atan2(-dir.x, -dir.z),
       door: door || null
     };
-    // 进隔间顺手把门带上（隐私），结束时再推开
+    // 进隔间顺手把门带上（隐私），结束后留在隔间内由玩家自己推门出去
     if (door && door.open) { try { world.toggleDoor(door); } catch (e) { } }
   }
 
@@ -3478,7 +3892,7 @@
     const smooth = function (a, b, x) { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
     const baseY = player.g;
     const squatX = c.wp.x + c.dir.x * 0.10, squatZ = c.wp.z + c.dir.z * 0.10;
-    const backX = c.wp.x + c.dir.x * 0.55, backZ = c.wp.z + c.dir.z * 0.55;
+    const backX = c.wp.x - 0.04, backZ = c.wp.z;
     let eye = standEyeH(), px, pz, yaw, pitch;
     const kIn = smooth(0, 0.9, t);
     const kSq = smooth(0.9, 1.7, t);
@@ -3503,16 +3917,18 @@
     }
     if (t > 1.85 && c.stage === 0) { c.stage = 1; say('你进了隔间，解下裤子蹲在蹲坑上。', 3200); }
     if (t > 3.3 && c.stage === 1) { c.stage = 2; if (Sfx.flush) Sfx.flush(); say('方便完了。扳下冲水阀——哗。', 3200); }
-    camera.position.set(px, baseY + eye + player.y, pz);
+    camera.position.set(px, baseY + eye, pz);
     camera.rotation.set(pitch, yaw, 0);
     if (t >= 5.6) {
-      player.pos.set(backX, 0, backZ);
-      player.yaw = c.yawTo; player.pitch = -0.12;
+      player.pos.set(c.wp.x - 0.04, 0, c.wp.z);
+      resolve(player.pos);
+      player.yaw = Math.PI / 2; player.pitch = -0.06;
+      player.y = 0; player.vy = 0; player.vx = player.vz = 0;
+      player.hSpeed = 0; player.onGround = true; player.gVis = player.g;
       mode = 'playing';
       ui.hud.classList.remove('gone');
       ui.cross.style.opacity = '';
-      say('浑身轻松。', 2400);
-      if (c.door && !c.door.open) { try { world.toggleDoor(c.door); } catch (e) { } }
+      say('浑身轻松。门还关着，按 E 推开隔间门出去。', 2600);
       if (!isTouch && hadLock) { try { canvas.requestPointerLock(); } catch (e) { } }
       tcs = null;
     }
@@ -3523,7 +3939,8 @@
   function lookMirror() {
     if (mode !== 'playing' || mirrorCs) return;
     if (!VRM.isReady()) { say('镜面蒙着一层水汽，什么也看不清。', 3000); return; }
-    if (sitting) sitting = false;
+    if (sitting) clearSitSilent();
+    resetMotionForCutscene();
     mode = 'cutscene';
     ui.hud.classList.add('gone');
     ui.cross.style.opacity = '0';
@@ -3762,12 +4179,14 @@
     if (world.toggleDoor) {
       const centerV = new THREE.Vector3();
       w.walkG.getWorldPosition(doorTmpV);
-      for (const dr of (world.doors || [])) {
+      const zDoors = (world.floors && world.floors[3] && world.floors[3].doors) || world.doors || [];
+      for (const dr of zDoors) {
         if (!dr || dr.open || dr.locked || dr.anim) continue;
         new THREE.Box3().setFromObject(dr.leaf).getCenter(centerV);
         if (Math.abs(centerV.y - doorTmpV.y) > 1.8) continue;
         const ddx = centerV.x - doorTmpV.x, ddz = centerV.z - doorTmpV.z;
-        if (ddx * ddx + ddz * ddz < 1.1) world.toggleDoor(dr, true);
+        const limD2 = dr.stall ? 0.40 : 1.1;
+        if (ddx * ddx + ddz * ddz < limD2) world.toggleDoor(dr, true);
       }
     }
     wbWriteCol(w);
@@ -3829,12 +4248,18 @@
         if (world.setZhangMode) world.setZhangMode('squat');
         if (world.toggleDoor) {
           w.walkG.getWorldPosition(doorTmpV);
-          for (const r of world.interacts) {
-            const dr = r.door;
+          const zInter = (world.floors && world.floors[3] && world.floors[3].interacts) || world.interacts || [];
+          let best = null, bestD2 = 0.6;
+          for (const r of zInter) {
+            const dr = r && r.door;
             if (!dr || !dr.stall || !dr.open || dr.anim) continue;
             dr.leaf.getWorldPosition(w._doorV || (w._doorV = new THREE.Vector3()));
-            if (w._doorV.distanceToSquared(doorTmpV) < 1.2) world.toggleDoor(dr, true);
+            if (Math.abs(w._doorV.y - 6.8) > 1.7) continue;
+            const ddx = w._doorV.x - doorTmpV.x, ddz = w._doorV.z - doorTmpV.z;
+            const d2 = ddx * ddx + ddz * ddz;
+            if (d2 < bestD2) { bestD2 = d2; best = dr; }
           }
+          if (best) world.toggleDoor(best, true);
         }
       }
       return;
@@ -3847,12 +4272,18 @@
           if (Sfx.flush) Sfx.flush();
           if (world.toggleDoor) {
             w.walkG.getWorldPosition(doorTmpV);
-            for (const r of world.interacts) {
-              const dr = r.door;
+            const zInter = (world.floors && world.floors[3] && world.floors[3].interacts) || world.interacts || [];
+            let best = null, bestD2 = 0.81;
+            for (const r of zInter) {
+              const dr = r && r.door;
               if (!dr || !dr.stall || dr.open || dr.anim) continue;
               dr.leaf.getWorldPosition(w._doorV || (w._doorV = new THREE.Vector3()));
-              if (w._doorV.distanceToSquared(doorTmpV) < 0.81) world.toggleDoor(dr, true);
+              if (Math.abs(w._doorV.y - 6.8) > 1.7) continue;
+              const ddx = w._doorV.x - doorTmpV.x, ddz = w._doorV.z - doorTmpV.z;
+              const d2 = ddx * ddx + ddz * ddz;
+              if (d2 < bestD2) { bestD2 = d2; best = dr; }
             }
+            if (best) world.toggleDoor(best, true);
           }
           state.zhangToilet = 'returning';
           state.ipadReady = true;
@@ -4045,7 +4476,7 @@
       const r = Math.random();
       if (r < 0.45) Sfx.creak();
       else if (r < 0.75) Sfx.breathe();
-      else if (r < 0.9) { Sfx.step(false); }
+      else if (r < 0.9) { Sfx.creak(); }
       else { Sfx.whisper(); }
     }
   }
@@ -4064,6 +4495,9 @@
     requestAnimationFrame(animate);
     const dt = Math.min(clock.getDelta(), 0.05);
 
+    // 门动画在所有模式下都推进，关门动画结束才恢复碰撞
+    updateDoors(dt);
+
     if (mode === 'playing' || mode === 'keypad' || mode === 'book' || mode === 'phone' || mode === 'pc') {
       if (mode === 'playing') {
         updatePlayer(dt);
@@ -4072,7 +4506,6 @@
         updateBoss(dt);
         checkEnd();
       }
-      updateDoors(dt);
       if (world.tickRigs) world.tickRigs(dt);
       updateLamps(dt);
       updatePatrols(dt);
@@ -4082,10 +4515,11 @@
       updateAmbient(dt);
       if (window.VRM) {
         VRM.tick(dt, {
-          moving: (keys.w || keys.a || keys.s || keys.d || Math.abs(touchMove.x) > 0.12 || Math.abs(touchMove.y) > 0.12) && !sitting,
-          run: player.running,
+          moving: mode === 'playing' && !sitting && !(scareLock > 0) && player.hSpeed > 0.25 && player.onGround,
+          run: mode === 'playing' && player.running,
+          speed: mode === 'playing' ? player.hSpeed : 0,
           playerPos: player.pos,
-          playerY: player.g + player.y,
+          playerY: player.gVis + player.y,
           yaw: player.yaw,
           crouch: player.crouch,
           sitting: sitting
@@ -4095,19 +4529,25 @@
       updateCutscene(dt);
       updateToiletUse(dt);
       updateMirrorCs(dt);
-      updateDoors(dt);
       if (world.tickRigs) world.tickRigs(dt);
       updateLamps(dt);
       if (window.VRM) {
-        VRM.tick(dt, { moving: false, run: false, playerPos: player.pos, playerY: player.g + player.y, yaw: player.yaw, crouch: player.crouch, sitting: sitting });
+        VRM.tick(dt, { moving: false, run: false, speed: 0, playerPos: player.pos, playerY: player.gVis + player.y, yaw: player.yaw, crouch: player.crouch, sitting: sitting });
       }
     } else if (mode === 'menu' || mode === 'paused') {
       // 静止视角，只更新灯
       updateLamps(dt);
-      updateDoors(dt);
-      camera.position.set(player.pos.x, (sitting ? (standEyeH() - 0.36) : standEyeH()) - player.crouch * 0.44 + player.g + player.y + player.bobY - player.landDip, player.pos.z);
+      camera.position.set(player.pos.x, curEyeH() + player.g + player.y + player.bobY - player.landDip, player.pos.z);
       camera.rotation.set(player.pitch, player.yaw, 0);
     }
+    if (mode !== 'playing') {
+      const k = 1 - Math.exp(-dt * 8);
+      player.fov += (BASE_FOV - player.fov) * k;
+      if (Math.abs(camera.fov - BASE_FOV) > 0.01) { camera.fov = player.fov; camera.updateProjectionMatrix(); }
+      else if (Math.abs(camera.fov - BASE_FOV) > 0.0005) { camera.fov = BASE_FOV; player.fov = BASE_FOV; camera.updateProjectionMatrix(); }
+      player.roll *= k;
+    }
+    syncFloorTag();
     renderer.render(scene, camera);
 
     // 自适应分辨率：帧时间持续偏高就降 pixelRatio，充裕了再升回去
@@ -4133,6 +4573,10 @@
     ui.hud.classList.remove('gone');
     mode = 'playing';
     player.g = 3.4;
+    player.gVis = 3.4;
+    player.fov = BASE_FOV;
+    camera.fov = BASE_FOV;
+    camera.updateProjectionMatrix();
     clock.start();
     startTime = performance.now();
     if (isTouch) {
@@ -4155,7 +4599,7 @@
     const hb = document.getElementById('hintbar');
     if (hb) {
       const m = /v\d+/.exec(hb.textContent);
-      hb.textContent = '左摇杆移动 · 右侧滑动转视角 · 交互 / 手电 / 跳跃' + (m ? '　·　' + m[0] : '');
+      hb.textContent = '左摇杆移动(推满冲刺) · 右侧滑动转视角 · 交互 / 手电 / 奔跑 / 蹲伏 / 跳跃' + (m ? '　·　' + m[0] : '');
     }
   }
 
@@ -4258,6 +4702,10 @@
   function pauseGame() {
     if (mode !== 'playing') return;
     mode = 'paused';
+    keys.w = keys.a = keys.s = keys.d = keys.shift = false;
+    touchMove.x = 0; touchMove.y = 0; touchRun = false;
+    if (resetTouchState) resetTouchState();
+    player.vx = player.vz = 0; player.hSpeed = 0; player.running = false;
     ui.pause.classList.remove('hidden');
     ui.hud.classList.add('gone');
     if (window.__touchUI) window.__touchUI.classList.remove('on');
@@ -4287,7 +4735,12 @@
     locked = (document.pointerLockElement === canvas);
     if (locked) { hadLock = true; freeLook = false; }
     if (!locked && mode === 'playing' && !kpOpen && (hadLock || wasLocked)) {
-      pauseGame();
+      if (sitting) {
+        leaveSeat();
+        freeLook = true;
+      } else {
+        pauseGame();
+      }
     } else if (locked && mode === 'playing') {
       ui.hud.classList.remove('gone');
     }
@@ -4327,7 +4780,7 @@
 
   /* 调试接口（不影响正常游玩） */
   window.__G = {
-    state, player, world, camera, scope: scene,
+    state, player, world, camera, keys: keys, scope: scene,
     addHint: addHint,
     setObjective: setObjective,
     talkLu: talkLu,
@@ -4357,6 +4810,12 @@
       player.pos.x = x; player.pos.z = z;
       if (yaw !== undefined) player.yaw = yaw;
       if (pitch !== undefined) player.pitch = pitch;
+      player.vx = 0; player.vz = 0; player.vy = 0; player.y = 0;
+      player.hSpeed = 0; player.onGround = true; player.crouched = false;
+      player.g = (world.current - 1) * 3.4;
+      updateHeight(0);
+      player.gVis = player.g;
+      resolve(player.pos);
     },
     rec: function (kw) {
       return world.interacts.find(function (r) {
@@ -4374,7 +4833,17 @@
       kpCode = code; checkCode();
     },
     useToilet: useToilet,
-    tcs: function () { return tcs; }
+    tcs: function () { return tcs; },
+    drinkMonster: drinkMonster,
+    useHotbarItem: useHotbarItem,
+    toggleSit: toggleSit,
+    leaveSeat: leaveSeat,
+    getMode: function () { return mode; },
+    isSitting: function () { return sitting; },
+    updateAim: updateAim,
+    getTarget: function () { return curTarget; },
+    updateInv: updateInv,
+    pickup: function (k) { G.pickup(k); }
   };
 
   /* TEMP_DEBUG_VRM_BEGIN */
@@ -4388,6 +4857,7 @@
       }
     }, 300);
     window.addEventListener('keydown', function (e) {
+      if (/^F(?:[2-9]|1[0-2])$/.test(e.code)) e.preventDefault();
       if (mode !== 'playing') return;
       if (e.code === 'F6') {
         world.setFloor(3); player.g = 6.8;
@@ -4417,6 +4887,18 @@
         player.pos.set(7.1, 0, 0.5); player.yaw = Math.PI; player.pitch = 0;
       } else if (e.code === 'F12') {
         keys.w = true; setTimeout(function () { keys.w = false; }, 1600);
+      } else if (e.code === 'KeyU') {
+        keys.w = true; keys.shift = true;
+        setTimeout(function () { keys.w = false; keys.shift = false; }, 3000);
+      } else if (e.code === 'KeyJ') {
+        keys.w = true;
+        setTimeout(function () { keys.w = false; }, 2000);
+      } else if (e.code === 'Digit7') {
+        world.setFloor(3); __G.teleport(6.5, 5.325, -Math.PI / 2, -0.05);
+      } else if (e.code === 'Digit8') {
+        world.setFloor(3); __G.teleport(6.5, 5.325, -Math.PI / 2, -0.75);
+      } else if (e.code === 'Digit9') {
+        world.setFloor(2); __G.teleport(6.15, -5.05, Math.PI / 2, -0.16);
       } else if (e.code === 'F2') {
         say('POS ' + player.pos.x.toFixed(2) + ' , ' + player.pos.z.toFixed(2) + '  g=' + player.g + '  floor=' + world.current +
           ' | VRM ready=' + VRM.isReady() + ' camKids=' + camera.children.length +
@@ -4426,9 +4908,16 @@
     if (location.search.indexOf('dbg=1') >= 0) {
       setInterval(function () {
         if (mode !== 'playing') return;
-        document.title = 'POS ' + player.pos.x.toFixed(1) + ',' + player.pos.z.toFixed(1) + ' p=' + player.pitch.toFixed(2) + ' fl=' + world.current +
+        document.title = 'M x=' + player.pos.x.toFixed(2) + ' z=' + player.pos.z.toFixed(2) +
+          ' g=' + player.g.toFixed(2) + ' y=' + player.y.toFixed(2) +
+          ' sp=' + player.hSpeed.toFixed(2) + ' stam=' + player.stamina.toFixed(0) +
+          ' mon=' + state.monster + ' ipad=' + state.ipad + ' sit=' + (sitting ? 1 : 0) +
+          ' exh=' + (player.exhausted ? 1 : 0) + ' cr=' + player.crouch.toFixed(2) +
+          ' onG=' + (player.onGround ? 1 : 0) + ' fov=' + camera.fov.toFixed(1) +
+          ' roll=' + player.roll.toFixed(3) +
+          ' | POS ' + player.pos.x.toFixed(1) + ',' + player.pos.z.toFixed(1) + ' p=' + player.pitch.toFixed(2) + ' fl=' + world.current +
           ' | ' + (VRM._dbg ? VRM._dbg() : 'nodbg');
-      }, 1500);
+      }, 300);
     }
   }
   /* TEMP_DEBUG_VRM_END */

@@ -57,16 +57,37 @@
   #hints .h.new{animation:hintIn .55s ease;}
   @keyframes hintIn{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}
 
-  #inventory{position:absolute;right:30px;bottom:26px;display:flex;gap:9px;}
-  .slot{min-width:64px;height:62px;padding:6px 9px;border:1px solid rgba(200,195,175,.16);
+  #inventory{position:absolute;right:30px;bottom:26px;display:flex;gap:7px;}
+  .slot{min-width:56px;height:60px;padding:6px 5px;border:1px solid rgba(200,195,175,.16);
     background:linear-gradient(180deg, rgba(20,21,24,.72), rgba(10,10,12,.72));
     display:flex;flex-direction:column;align-items:center;justify-content:space-between;
-    backdrop-filter:blur(2px);transition:.25s;position:relative;overflow:hidden;}
+    backdrop-filter:blur(2px);transition:.25s;position:relative;overflow:hidden;
+    pointer-events:auto;cursor:pointer;}
+  .slot:hover{border-color:rgba(200,195,175,.34);}
+  .slot .knum{position:absolute;left:5px;top:3px;font-size:10px;color:#9c9684;line-height:1;}
   .slot .ico{font-size:17px;line-height:1;color:#cfc7ae;letter-spacing:1px;filter:grayscale(1);}
-  .slot .nm{font-size:10px;letter-spacing:.14em;color:#8d8a7c;white-space:nowrap;}
+  .slot .nm{font-size:10px;letter-spacing:.12em;color:#8d8a7c;white-space:nowrap;}
   .slot.has{border-color:rgba(192,57,43,.5);box-shadow:inset 0 0 18px rgba(192,57,43,.12);}
   .slot.has .nm{color:#d7d2c0;}
+  .slot.sel{border-color:rgba(210,195,140,.85);box-shadow:inset 0 0 22px rgba(210,195,140,.22),0 0 10px rgba(210,195,140,.12);}
+  .slot.sel .knum{color:#e8d79a;}
   .slot .cnt{position:absolute;right:4px;top:3px;font-size:10px;color:#c0392b;}
+  .drink-slot{position:absolute;right:30px;bottom:98px;display:flex;align-items:center;gap:6px;
+    height:26px;padding:0 9px;border:1px solid rgba(200,195,175,.14);
+    background:linear-gradient(180deg, rgba(16,20,16,.66), rgba(9,11,9,.66));
+    color:#7d8176;font-size:11px;letter-spacing:.08em;backdrop-filter:blur(2px);
+    pointer-events:auto;cursor:pointer;transition:.2s;user-select:none;}
+  .drink-slot .d-ico{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;
+    font-size:10px;font-weight:700;line-height:1;color:#687068;border:1px solid rgba(69,224,85,.18);border-radius:2px;}
+  .drink-slot .d-nm{font-size:10.5px;white-space:nowrap;}
+  .drink-slot .d-cnt{font-size:10px;color:#8b8e82;min-width:10px;text-align:center;}
+  .drink-slot .d-key{font-size:10px;color:#a8a28e;border:1px solid rgba(200,195,175,.22);border-radius:2px;padding:1px 4px;line-height:1.1;margin-left:2px;}
+  .drink-slot:hover{border-color:rgba(69,224,85,.32);}
+  .drink-slot.has{border-color:rgba(69,224,85,.45);color:#cfe8cf;box-shadow:inset 0 0 14px rgba(69,224,85,.10);}
+  .drink-slot.has .d-ico{color:#45e055;border-color:rgba(69,224,85,.55);}
+  .drink-slot.has .d-cnt{color:#45e055;}
+  .drink-slot.has .d-key{color:#b8e8be;border-color:rgba(69,224,85,.35);}
+  .drink-slot.sel{border-color:rgba(69,224,85,.9);box-shadow:0 0 14px rgba(69,224,85,.3);}
   .slot.pop{animation:pop .45s ease;}
   @keyframes pop{0%{transform:scale(.86);opacity:.2}60%{transform:scale(1.04)}100%{transform:scale(1)}}
 
@@ -97,7 +118,11 @@
   #subtitle.on{opacity:1;}
   #subtitle em{color:#b8452f;font-style:normal;}
 
-  #hintbar{position:absolute;left:34px;bottom:26px;font-size:11px;letter-spacing:.13em;color:#6d6a5e;}
+  #hintbar{position:absolute;left:34px;bottom:26px;font-size:11px;letter-spacing:.06em;color:#8a8678;white-space:nowrap;text-shadow:0 1px 4px rgba(0,0,0,.95),0 0 2px rgba(0,0,0,.85);}
+  @media (max-width:1180px){
+    #hintbar{font-size:10px;letter-spacing:.02em;}
+    .slot{min-width:50px;padding:6px 3px;}
+  }
 
   #floorTag{position:absolute;right:32px;top:30px;font-size:11px;letter-spacing:.32em;
     color:#8e8a78;border:1px solid rgba(200,195,175,.16);padding:5px 11px;}
@@ -169,6 +194,7 @@
     font-family:"Microsoft YaHei",sans-serif;backdrop-filter:blur(2px);}
   .tb:active{background:rgba(60,64,70,.75);}
   .tb.sm{width:54px;height:54px;font-size:13px;}
+  #tbtns .tb.on{border-color:#c9bfa0;color:#c9bfa0;background:rgba(201,191,160,.18);}
   body.touch #floorTag{pointer-events:auto;cursor:pointer;}
   body.touch #hintbar{font-size:10px;letter-spacing:.06em;}
   #keypad{position:absolute;inset:0;z-index:28;display:flex;align-items:center;justify-content:center;
@@ -375,7 +401,7 @@
     <div data-page-node-id="Tk8RpOFDHXhgWTGRXi6Rm1" id="stick"><div data-page-node-id="LoVfVJQU8DJscMH7JfxKCd" id="stickKnob"></div></div>
     <div data-page-node-id="QNiuLxlohwnTtNpER5sYjL" id="tbtns">
       <div data-page-node-id="az0XYJY2BqPEaqgtAvV4HP" class="row"><button data-page-node-id="xVm1GIP8VOK2LXbHP5qKPY" class="tb sm" id="tbF"><!--pnid:LAqZGGcyfInn0yhExovGGt-->手电</button><button data-page-node-id="cZQuDmo9XxKBRqFgbdAz3x" class="tb sm" id="tbP"><!--pnid:17mOE8FAZZA2ld9GXyNQXg-->手机</button><button data-page-node-id="0vqa8zrEXW5jDygnlxvdNq" class="tb" id="tbE"><!--pnid:lq2VrFab5o17qzIcQkQ0iu-->交互</button></div>
-      <div data-page-node-id="BGOEoA8Z2xuVJUZkYFLqzn" class="row"><button data-page-node-id="Hngqe5nxEhgwF2cXOUpV72" class="tb sm" id="tbJump"><!--pnid:PCrVAAe4yFivz6Tm3TvmMd-->跳跃</button></div>
+      <div data-page-node-id="BGOEoA8Z2xuVJUZkYFLqzn" class="row"><button data-page-node-id="Hngqe5nxEhgwF2cXOUpV72" class="tb sm" id="tbJump"><!--pnid:PCrVAAe4yFivz6Tm3TvmMd-->跳跃</button><button class="tb sm" id="tbRun">奔跑</button><button class="tb sm" id="tbCrouch">蹲伏</button></div>
     </div>
   </div>
 
@@ -385,14 +411,16 @@
   <div id="stam"><i></i></div>
     <div data-page-node-id="9lhz66UrWesWsFng7I0ZPH" id="prompt"></div>
     <div data-page-node-id="bzLAyV2fVfHHSOYcPzmaqj" id="subtitle"></div>
+    <div id="drinkSlot" class="drink-slot" title="喝魔爪回满体力（G）"><span class="d-ico">M</span><span class="d-nm">魔爪</span><span class="d-cnt" id="drinkCnt">0</span><span class="d-key">G</span></div>
     <div data-page-node-id="TI2M9WvsrxdwwXCvKlAfmH" id="inventory">
-      <div data-page-node-id="n4UAW21d1fZMSiEWlYZblD" class="slot" data-item="flashlight"><div data-page-node-id="WBk0s2oPzpPrdxB6YhmChF" class="ico"><!--pnid:EbOVfFaVL4mprRRT5U98oR-->!</div><div data-page-node-id="CCPqXxOu2qh9m3dIubWEtZ" class="nm"><!--pnid:5b67Tg9qi0rAOzJ1kAnWJd-->手电筒</div></div>
-      <div data-page-node-id="syc0b7UosucQaQ0EJGFqxE" class="slot" data-item="fuse"><div data-page-node-id="b7LKxrbhwaKz5qoAzUSXmi" class="ico"><!--pnid:SpF84hwrrkyeXYuMjogI46-->=</div><div data-page-node-id="Q8Y50yxoTXnniRZxDKjeXn" class="nm"><!--pnid:yYR0qKcLHXoYZvEVL3fMbz-->保险丝</div></div>
-      <div data-page-node-id="ePj9olAs2LLcIprPE3ZoOh" class="slot" data-item="card"><div data-page-node-id="08opwrY9E8KWgUAPeBfprW" class="ico"><!--pnid:tTfJRwSBckymgHgPFkOPFz-->#</div><div data-page-node-id="GBEJlkpqbVjxYEtjl4bsQw" class="nm"><!--pnid:G5psXb3x5NDkOj4JO9NQXv-->门禁卡</div></div>
-      <div data-page-node-id="VFnVZq3zupUTR6y4jKTalG" class="slot" data-item="key"><div data-page-node-id="EB9dT7VhaDditPDmeJPILC" class="ico"><!--pnid:QIYtwonlGCI1XgUD1heXhK-->K</div><div data-page-node-id="5cWrhfWXr8LDRFuUJFL4kW" class="nm"><!--pnid:mpPjqPa5fIWP0kGghuI9cy-->大门钥匙</div></div>
-      <div data-page-node-id="hvTGvzPJl0jwSI1GwDYEYL" class="slot" data-item="phone"><div data-page-node-id="ErCoVbAlKqUCR0IFA7EiTz" class="ico"><!--pnid:WHV1jWX2fCMOTl8dt1Jugo-->▯</div><div data-page-node-id="GocXlwzp7qhrPhIz559BI4" class="nm"><!--pnid:Ur0AJb7Q9jT8ZqXFdVsmpa-->手机</div></div>
+      <div data-page-node-id="n4UAW21d1fZMSiEWlYZblD" class="slot" data-item="flashlight"><div class="knum">1</div><div data-page-node-id="WBk0s2oPzpPrdxB6YhmChF" class="ico"><!--pnid:EbOVfFaVL4mprRRT5U98oR-->!</div><div data-page-node-id="CCPqXxOu2qh9m3dIubWEtZ" class="nm"><!--pnid:5b67Tg9qi0rAOzJ1kAnWJd-->手电筒</div></div>
+      <div data-page-node-id="syc0b7UosucQaQ0EJGFqxE" class="slot" data-item="fuse"><div class="knum">2</div><div data-page-node-id="b7LKxrbhwaKz5qoAzUSXmi" class="ico"><!--pnid:SpF84hwrrkyeXYuMjogI46-->=</div><div data-page-node-id="Q8Y50yxoTXnniRZxDKjeXn" class="nm"><!--pnid:yYR0qKcLHXoYZvEVL3fMbz-->保险丝</div></div>
+      <div data-page-node-id="ePj9olAs2LLcIprPE3ZoOh" class="slot" data-item="card"><div class="knum">3</div><div data-page-node-id="08opwrY9E8KWgUAPeBfprW" class="ico"><!--pnid:tTfJRwSBckymgHgPFkOPFz-->#</div><div data-page-node-id="GBEJlkpqbVjxYEtjl4bsQw" class="nm"><!--pnid:G5psXb3x5NDkOj4JO9NQXv-->门禁卡</div></div>
+      <div data-page-node-id="VFnVZq3zupUTR6y4jKTalG" class="slot" data-item="key"><div class="knum">4</div><div data-page-node-id="EB9dT7VhaDditPDmeJPILC" class="ico"><!--pnid:QIYtwonlGCI1XgUD1heXhK-->K</div><div data-page-node-id="5cWrhfWXr8LDRFuUJFL4kW" class="nm"><!--pnid:mpPjqPa5fIWP0kGghuI9cy-->大门钥匙</div></div>
+      <div data-page-node-id="hvTGvzPJl0jwSI1GwDYEYL" class="slot" data-item="phone"><div class="knum">5</div><div data-page-node-id="ErCoVbAlKqUCR0IFA7EiTz" class="ico"><!--pnid:WHV1jWX2fCMOTl8dt1Jugo-->▯</div><div data-page-node-id="GocXlwzp7qhrPhIz559BI4" class="nm"><!--pnid:Ur0AJb7Q9jT8ZqXFdVsmpa-->手机</div></div>
+      <div class="slot" data-item="ipad"><div class="knum">6</div><div class="ico">▣</div><div class="nm">iPad</div></div>
     </div>
-    <div data-page-node-id="FstvYvnbODFYsb3tboKGtO" id="hintbar"><!--pnid:4os3NIHKxLvfTj2X7IF9QG-->WASD 移动 · SHIFT 奔跑 · C 蹲伏 · 空格 跳跃 · E 交互 · F 手电筒 · T 手机 · R 回入口 · ESC 暂停　·　v67</div>
+    <div data-page-node-id="FstvYvnbODFYsb3tboKGtO" id="hintbar"><!--pnid:4os3NIHKxLvfTj2X7IF9QG-->WASD 移动 · SHIFT 奔跑 · C / Ctrl 蹲伏 · 空格 跳跃 · E 交互 · 1–6 道具 · F 手电 · G 魔爪 · ESC 离座/暂停　·　v67</div>
   </div>
 
   <div data-page-node-id="I0VmSFDmymlbS09wtRJEGR" class="hidden" id="keypad">
@@ -511,9 +539,9 @@
 <script data-page-node-id="fxP6z76FU3iLpmxmm1MEBS" src="three.67.js?v=71"></script>
 <script src="GLTFLoader.134.js?v=71"></script>
 <script data-page-node-id="TrAaZyBSv43mli13oJQ4w6" src="js/textures.67.js?v=75"></script>
-<script data-page-node-id="XIQj1xnJSHyb5dCtqD4xOS" src="js/world.67.js?v=89"></script>
-<script data-page-node-id="1SoAyYfbY4w2GSGRRm7RA3" src="js/audio.67.js?v=75"></script>
-<script src="js/vrm.67.js?v=144"></script>
-<script data-page-node-id="Sz7PPuXtzDjFmuy7JBiCoG" src="js/game.67.js?v=144"></script>
+<script data-page-node-id="XIQj1xnJSHyb5dCtqD4xOS" src="js/world.67.js?v=91"></script>
+<script data-page-node-id="1SoAyYfbY4w2GSGRRm7RA3" src="js/audio.67.js?v=77"></script>
+<script src="js/vrm.67.js?v=146"></script>
+<script data-page-node-id="Sz7PPuXtzDjFmuy7JBiCoG" src="js/game.67.js?v=146"></script>
 </body>
 </html>
