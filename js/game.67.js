@@ -2858,6 +2858,15 @@
     player.pitch = Math.max(-1.3, Math.min(1.3, player.pitch));
   });
 
+  // 点进画面即锁定鼠标（FPS 标准体验）：光标消失、可无限甩动不出屏，ESC 解锁并暂停
+  canvas.addEventListener('click', function () {
+    if (mode !== 'playing' || isTouch || locked) return;
+    try {
+      const p = canvas.requestPointerLock();
+      if (p && p.catch) p.catch(function () { });
+    } catch (e) { }
+  });
+
   /* ---------------- 触屏：右侧滑动看，左侧摇杆走 ---------------- */
   const touchMove = { x: 0, y: 0 };
   let lookId = null, lx = 0, ly = 0;
@@ -3500,6 +3509,7 @@
       ui.cross.style.opacity = '';
       say('浑身轻松。', 2400);
       if (c.door && !c.door.open) { try { world.toggleDoor(c.door); } catch (e) { } }
+      if (!isTouch && hadLock) { try { canvas.requestPointerLock(); } catch (e) { } }
       tcs = null;
     }
   }
@@ -3546,6 +3556,7 @@
       ui.hud.classList.remove('gone');
       ui.cross.style.opacity = '';
       say('……错觉吧。', 2200);
+      if (!isTouch && hadLock) { try { canvas.requestPointerLock(); } catch (e) { } }
     }
   }
   function updateBoss(dt) {
