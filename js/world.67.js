@@ -3080,8 +3080,10 @@ window.World = (function () {
     bkPlate.position.y = 0.012; bkG.add(bkPlate);
 
     const dstate = { open: false, taken: false };
-    const fl = makeFlashlight(HX - 0.16, 0.80, HZ + 0.02);
-    fl.visible = false; add(fl);
+    const fl = makeFlashlight(0, 0, 0);
+    fl.position.set(0.13, 0.095, -0.11);
+    fl.visible = false;
+    drawer.add(fl);
     item(drawer, {
       prompt: () => (dstate.taken ? null : (dstate.open ? '拿走 手电筒' : '拉开自己的抽屉')),
       range: 2.4,
@@ -3095,6 +3097,7 @@ window.World = (function () {
           G.say('抽屉卡了一下才拉开。里面有一支还亮着的手电筒，<br>还压着一本速写本，封面写着两个字：<em>水产</em>。', 5600);
         } else {
           dstate.taken = true;
+          fl.visible = false;
           detach(fl);
           G.pickup('flashlight');
         }
@@ -5999,6 +6002,7 @@ window.World = (function () {
       const excl = new Set();
       (f.interacts || []).forEach(r => { if (r.obj) excl.add(r.obj); });
       (f.doors || []).forEach(d => { if (d.leaf) excl.add(d.leaf); });
+      (f.lamps || []).forEach(l => { if (l.tube) excl.add(l.tube); });
       (f.walkabouts || []).forEach(w => {
         if (w.idleG) excl.add(w.idleG);
         if (w.walkG) excl.add(w.walkG);
@@ -6022,8 +6026,10 @@ window.World = (function () {
       const invFloor = f.group.matrixWorld.clone().invert();
       const rel = new THREE.Matrix4();
 
-      function collect(o) {
+      function collect(o, pVis) {
         if (excl.has(o) || o.isBone) return;
+        const vis = pVis && o.visible !== false;
+        if (!vis) return;
         if (o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh) {
           if (!o.visible) return;
           const m = o.material, g = o.geometry;
@@ -6039,9 +6045,9 @@ window.World = (function () {
           return; // 不合并的 Mesh 不再深入（普通 Mesh 一般无子级；含子级的保留整棵子树不动）
         }
         const ch = o.children.slice();
-        for (const c of ch) collect(c);
+        for (const c of ch) collect(c, vis);
       }
-      collect(f.group);
+      collect(f.group, true);
 
       toRemove.forEach(o => { if (o.parent) o.parent.remove(o); });
 

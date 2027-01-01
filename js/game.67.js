@@ -14,29 +14,29 @@
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.02;
+  renderer.toneMappingExposure = 0.92;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = isTouch ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x04050a);
-  scene.fog = new THREE.FogExp2(0x070910, 0.052);
+  scene.background = new THREE.Color(0x030408);
+  scene.fog = new THREE.FogExp2(0x060810, 0.058);
 
   const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.05, 130);
   camera.rotation.order = 'YXZ';
   scene.add(camera);
 
   /* ---------------- 光照 ---------------- */
-  const hemi = new THREE.HemisphereLight(0x2c3c54, 0x0a0c0e, 0.62);
+  const hemi = new THREE.HemisphereLight(0x22324a, 0x05070a, 0.14);
   scene.add(hemi);
-  const amb = new THREE.AmbientLight(0x1a2431, 0.38);
+  const amb = new THREE.AmbientLight(0x121a26, 0.08);
   scene.add(amb);
   // 窗外的一点冷月光，用来把形体勾出来
-  const moon = new THREE.DirectionalLight(0x3d5478, 0.35);
+  const moon = new THREE.DirectionalLight(0x466494, 0.12);
   moon.position.set(-26, 14, -12);
   scene.add(moon);
 
-  const flashlight = new THREE.SpotLight(0xffe6bc, 0, 30, Math.PI / 6.4, 0.55, 1.3);
+  const flashlight = new THREE.SpotLight(0xffe4b8, 0, 32, Math.PI / 6.0, 0.5, 1.2);
   flashlight.position.set(0.24, -0.16, 0);
   flashlight.castShadow = true;
   flashlight.shadow.mapSize.set(isTouch ? 512 : 2048, isTouch ? 512 : 2048);
@@ -803,10 +803,10 @@
       envScene.add(m);
       return m;
     };
-    envPlane(7, 2.6, 0xcfe0ee, 5.5, 0, 4.2, 0);      // 顶部冷色长条灯（灯管倒影来源）
-    envPlane(2.4, 1.6, 0xd8e6f2, 2.2, 3.6, 1.6, 2.4); // 侧窗冷光
-    envPlane(2.4, 1.6, 0x9aa8b8, 1.4, -3.6, 1.4, -2.2);
-    envPlane(3.2, 1.2, 0x8a7458, 0.8, 0, 1.0, 4.2);   // 地面暖色反弹
+    envPlane(7, 2.6, 0x8ea8cc, 0.32, 0, 4.2, 0);      // 夜晚环境反射：只保留微弱冷色轮廓，不做白天灯板照明
+    envPlane(2.4, 1.6, 0x9cb4d4, 0.16, 3.6, 1.6, 2.4); // 侧窗微弱冷月光
+    envPlane(2.4, 1.6, 0x6c7c90, 0.10, -3.6, 1.4, -2.2);
+    envPlane(3.2, 1.2, 0x5a4c3c, 0.06, 0, 1.0, 4.2);   // 地面微弱反弹
     const envRT = pmrem.fromScene(envScene, 0.05);
     scene.environment = envRT.texture;
     pmrem.dispose();
@@ -3191,7 +3191,7 @@
     }
 
     // 手电
-    const want = (flashOn && state.flashlight > 0) ? 2.9 : 0;
+    const want = (flashOn && state.flashlight > 0) ? 3.6 : 0;
     flashLevel += (want - flashLevel) * Math.min(1, dt * 14);
     flashlight.intensity = flashLevel + (flashLevel > 0.1 ? (Math.random() - 0.5) * 0.06 : 0);
     flashlight.castShadow = flashLevel > 0.03;   // 关灯时跳过整个阴影渲染 pass
@@ -3226,10 +3226,14 @@
       let target = 0;
       if (!dark) {
         if (state.power) {
-          target = l.base * (0.93 + 0.07 * Math.sin(t * 2.3 + l.phase));
-          if (l.flick > 0) {
-            if (l.dipUntil && t < l.dipUntil) target *= 0.12;
-            else if (Math.random() < l.flick * 0.10 * dt) { l.dipUntil = t + 0.07 + Math.random() * 0.12; Sfx.flicker(); }
+          if (l.pOn === undefined) l.pOn = (Math.sin(l.phase * 37.7) * 0.5 + 0.5) < 0.52;
+          if (l.pOn) {
+            target = l.base * 0.88 * (0.92 + 0.08 * Math.sin(t * 2.3 + l.phase));
+            const fl = Math.max(l.flick || 0, 0.3);
+            if (l.dipUntil && t < l.dipUntil) target *= 0.1;
+            else if (Math.random() < fl * 0.12 * dt) { l.dipUntil = t + 0.06 + Math.random() * 0.14; Sfx.flicker(); }
+          } else {
+            target = 0;
           }
         } else {
           // 通电前：大部分灯死着，偶尔抽搐一下
@@ -4378,8 +4382,10 @@
     window.addEventListener('error', function (e) { say('ERR: ' + e.message + ' @' + e.lineno, 12000); });
     setTimeout(function () {
       startGame();
-      state.power = true; world.setPower();
-      state.flashlight = 1; flashOn = true; updateInv();
+      if (location.search.indexOf('noauto=1') < 0) {
+        state.power = true; world.setPower();
+        state.flashlight = 1; flashOn = true; updateInv();
+      }
     }, 300);
     window.addEventListener('keydown', function (e) {
       if (mode !== 'playing') return;
